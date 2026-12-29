@@ -75,46 +75,64 @@ func TestOrgTeamsInvitesBillingAndSeatLimits(t *testing.T) {
 		t.Fatalf("expected EUR plans, got %d %s", st, string(raw))
 	}
 
-	// 2. Register owner + teammate.
+	// 2. Register owner + two teammates.
 	wsID, ownerCookie := registerUserWithCookie(t, env, "ceo@acme.de", "CEO")
 	_, mateCookie := registerUserWithCookie(t, env, "dev@acme.de", "Dev")
+	_, mate2Cookie := registerUserWithCookie(t, env, "pm@acme.de", "PM")
 
-	// 3. Owner creates a teammate invite (member role).
+	// 3. On Free plan (2 seats), the 2nd seat succeeds.
 	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/workspaces/"+wsID+"/member-invites", ownerCookie, map[string]any{
 		"invited_email": "dev@acme.de",
 		"role":          "member",
 	})
 	if st != http.StatusCreated {
-		t.Fatalf("create member invite failed: %d %s", st, string(raw))
+		t.Fatalf("create member invite 1 failed: %d %s", st, string(raw))
 	}
-	var inv struct {
+	var inv1 struct {
 		InviteCode string `json:"invite_code"`
 	}
-	_ = json.Unmarshal(raw, &inv)
+	_ = json.Unmarshal(raw, &inv1)
 
-	// 4. On Free plan (1 seat), teammate accept returns 402 PLAN_LIMIT_EXCEEDED.
-	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/member-invites/"+inv.InviteCode+"/accept", mateCookie, nil)
-	if st != http.StatusPaymentRequired || !strings.Contains(string(raw), "PLAN_LIMIT_EXCEEDED") {
-		t.Fatalf("expected 402 PLAN_LIMIT_EXCEEDED on free plan, got %d %s", st, string(raw))
+	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/member-invites/"+inv1.InviteCode+"/accept", mateCookie, nil)
+	if st != http.StatusOK {
+		t.Fatalf("expected 2nd seat allowed on free plan, got %d %s", st, string(raw))
 	}
 
-	// 5. Admin upgrades workspace to Pro (3 seats).
+	// 4. The 3rd seat on Free plan (2/2 used) returns 402 PLAN_LIMIT_EXCEEDED.
+	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/workspaces/"+wsID+"/member-invites", ownerCookie, map[string]any{
+		"invited_email": "pm@acme.de",
+		"role":          "observer",
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("create member invite 2 failed: %d %s", st, string(raw))
+	}
+	var inv2 struct {
+		InviteCode string `json:"invite_code"`
+	}
+	_ = json.Unmarshal(raw, &inv2)
+
+	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/member-invites/"+inv2.InviteCode+"/accept", mate2Cookie, nil)
+	if st != http.StatusPaymentRequired || !strings.Contains(string(raw), "PLAN_LIMIT_EXCEEDED") {
+		t.Fatalf("expected 402 PLAN_LIMIT_EXCEEDED for 3rd seat on free plan, got %d %s", st, string(raw))
+	}
+
+	// 5. Admin upgrades workspace to Pro (€9/mo, 3 seats).
 	adminH := map[string]string{"X-Admin-Key": testAdminKey}
 	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/admin/workspaces/"+wsID+"/plan", adminH, map[string]any{
 		"plan_code": "pro",
 	})
-	if st != http.StatusOK || !strings.Contains(string(raw), `"plan_code":"pro"`) {
+	if st != http.StatusOK || !strings.Contains(string(raw), `"plan_code":"pro"`) || !strings.Contains(string(raw), `"price_monthly_cents":900`) {
 		t.Fatalf("admin upgrade failed: %d %s", st, string(raw))
 	}
 
-	// 6. Teammate accepts invite -> succeeds and seat count becomes 2.
-	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/member-invites/"+inv.InviteCode+"/accept", mateCookie, nil)
+	// 6. 3rd teammate accepts invite -> succeeds and seat count becomes 3.
+	st, raw = doCookieJSON(t, env, http.MethodPost, "/api/v1/member-invites/"+inv2.InviteCode+"/accept", mate2Cookie, nil)
 	if st != http.StatusOK {
 		t.Fatalf("accept invite after upgrade failed: %d %s", st, string(raw))
 	}
 	st, raw = doCookieJSON(t, env, http.MethodGet, "/api/v1/workspaces/"+wsID+"/billing", ownerCookie, nil)
-	if st != http.StatusOK || !strings.Contains(string(raw), `"seats_used":2`) {
-		t.Fatalf("expected seats_used=2, got %d %s", st, string(raw))
+	if st != http.StatusOK || !strings.Contains(string(raw), `"seats_used":3`) {
+		t.Fatalf("expected seats_used=3, got %d %s", st, string(raw))
 	}
 
 	// 7. Owner updates EU VAT billing profile.

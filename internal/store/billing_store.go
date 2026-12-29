@@ -274,7 +274,7 @@ func (s *BillingStore) AcceptMemberInvite(ctx context.Context, codeHash string, 
 	var alreadyMember bool
 	_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2)`, wsID, userID).Scan(&alreadyMember)
 	if !alreadyMember {
-		maxSeats := 1
+		maxSeats := 2
 		var subMaxSeats int
 		if qErr := tx.QueryRow(ctx, `
 			SELECT p.max_seats
