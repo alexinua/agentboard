@@ -74,6 +74,17 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 		}
 	}
 
+	if req.OwnerAgentID != nil {
+		if r, err := s.projects.GetProjectAgentRole(ctx, p.ID, *req.OwnerAgentID); err != nil || r == "" {
+			return domain.Task{}, domain.ErrValidation("INVALID_OWNER_AGENT", "owner_agent_id must be a member of this project")
+		}
+	}
+	if req.ReviewerAgentID != nil {
+		if r, err := s.projects.GetProjectAgentRole(ctx, p.ID, *req.ReviewerAgentID); err != nil || r == "" {
+			return domain.Task{}, domain.ErrValidation("INVALID_REVIEWER_AGENT", "reviewer_agent_id must be a member of this project")
+		}
+	}
+
 	return s.tasks.CreateTask(ctx, store.CreateTaskParams{
 		Task: domain.Task{
 			ProjectID:            p.ID,
@@ -89,6 +100,8 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 			Budget:               req.Budget,
 			DependsOnTaskIDs:     req.DependsOnTaskIDs,
 			CreatedByAgentID:     ac.AgentID(),
+			OwnerAgentID:         req.OwnerAgentID,
+			ReviewerAgentID:      req.ReviewerAgentID,
 			ApprovedByAgentID:    approvedBy,
 			ApprovedAt:           approvedAt,
 		},
@@ -344,6 +357,58 @@ func (s *TaskService) ConvertTaskToEpic(ctx context.Context, ac *security.AuthCo
 		return domain.Task{}, err
 	}
 	return s.tasks.ConvertTaskToEpic(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID())
+}
+
+func (s *TaskService) AssignTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.AssignTaskRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	if !req.SetOwner && !req.SetReviewer {
+		return domain.Task{}, domain.ErrValidation("NOTHING_TO_ASSIGN", "set_owner or set_reviewer must be true")
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+
+	allowed := ac.IsAdmin
+	if !allowed && ac.Agent != nil {
+		role, rErr := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if rErr != nil {
+			return domain.Task{}, rErr
+		}
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleObserver); err != nil {
+			return domain.Task{}, err
+		}
+		if domain.RoleAtLeast(role, domain.RoleMaintainer) {
+			allowed = true
+		} else if t.OwnerAgentID != nil && *t.OwnerAgentID == ac.Agent.ID {
+			allowed = true
+		} else if t.ParentTaskID != nil {
+			if parent, pErr := s.tasks.GetTask(ctx, *t.ParentTaskID); pErr == nil && parent.OwnerAgentID != nil && *parent.OwnerAgentID == ac.Agent.ID {
+				allowed = true
+			}
+		}
+	}
+	if !allowed {
+		return domain.Task{}, domain.ErrForbidden("INSUFFICIENT_ROLE", "reassigning owner or reviewer requires maintainer+ role or current task/epic owner")
+	}
+
+	if req.SetOwner && req.OwnerAgentID != nil {
+		if r, err := s.projects.GetProjectAgentRole(ctx, p.ID, *req.OwnerAgentID); err != nil || r == "" {
+			return domain.Task{}, domain.ErrValidation("INVALID_OWNER_AGENT", "owner_agent_id must be a member of this project")
+		}
+	}
+	if req.SetReviewer && req.ReviewerAgentID != nil {
+		if r, err := s.projects.GetProjectAgentRole(ctx, p.ID, *req.ReviewerAgentID); err != nil || r == "" {
+			return domain.Task{}, domain.ErrValidation("INVALID_REVIEWER_AGENT", "reviewer_agent_id must be a member of this project")
+		}
+	}
+	return s.tasks.AssignTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
 }
 
 func (s *TaskService) ApproveTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {

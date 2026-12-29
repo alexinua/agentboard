@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, type SessionCreds, type Task, type TaskKind } from '../api/client';
+import { api, ApiError, type Agent, type SessionCreds, type Task, type TaskKind } from '../api/client';
 
 interface TaskBoardProps {
   creds: SessionCreds;
@@ -44,6 +44,7 @@ function statusBadge(status: Task['status']): string {
 
 export function TaskBoard({ creds, projectId }: TaskBoardProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
   const [mode, setMode] = useState<'board' | 'tree'>('board');
   const [nowMs, setNowMs] = useState(Date.now());
   const [error, setError] = useState('');
@@ -57,11 +58,25 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
   const [taskKind, setTaskKind] = useState<TaskKind>('task');
   const [parentTaskId, setParentTaskId] = useState('');
 
+  const [assignTarget, setAssignTarget] = useState<Task | null>(null);
+  const [assignOwner, setAssignOwner] = useState('');
+  const [assignReviewer, setAssignReviewer] = useState('');
+
+  const agentLabel = (id?: string) => {
+    if (!id) return '';
+    const ag = agents.find((a) => a.id === id);
+    return ag ? ag.name : `${id.slice(0, 6)}…`;
+  };
+
   const load = async () => {
     setError('');
     try {
-      const resp = await api.listTasks(creds, projectId);
+      const [resp, agResp] = await Promise.all([
+        api.listTasks(creds, projectId),
+        api.listAgents(creds).catch(() => ({ agents: [] as Agent[] })),
+      ]);
       setTasks(resp.tasks);
+      setAgents(agResp.agents);
     } catch (err) {
       setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Failed to load tasks.');
     }
@@ -75,6 +90,32 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  const openAssignModal = (t: Task) => {
+    setAssignTarget(t);
+    setAssignOwner(t.owner_agent_id ?? '');
+    setAssignReviewer(t.reviewer_agent_id ?? '');
+  };
+
+  const handleAssignSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!assignTarget) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.assignTask(creds, assignTarget.id, {
+        set_owner: true,
+        owner_agent_id: assignOwner || null,
+        set_reviewer: true,
+        reviewer_agent_id: assignReviewer || null,
+      });
+      setAssignTarget(null);
+      setNotice('Assignment updated.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Assign failed.');
+    }
+  };
 
   const openCreateModal = (kind: TaskKind = 'task', parentId = '') => {
     setTaskKind(kind);
@@ -254,6 +295,13 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                 Make Epic
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => openAssignModal(t)}
+            >
+              Assign
+            </button>
             {t.status === 'pending_approval' && (
               <button
                 type="button"
@@ -265,8 +313,17 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
             )}
           </div>
         </div>
-        {(t.required_capabilities.length > 0 || (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
+        {(t.owner_agent_id ||
+          t.reviewer_agent_id ||
+          t.required_capabilities.length > 0 ||
+          (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
           <div className="chip-row" style={{ marginTop: 6 }}>
+            {t.owner_agent_id && (
+              <span className="chip">owner:{agentLabel(t.owner_agent_id)}</span>
+            )}
+            {t.reviewer_agent_id && (
+              <span className="chip">rev:{agentLabel(t.reviewer_agent_id)}</span>
+            )}
             {t.required_capabilities.map((c) => (
               <span key={c} className="chip">{c}</span>
             ))}
@@ -407,9 +464,17 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                           </span>
                         )}
                       </div>
-                      {(t.required_capabilities.length > 0 ||
+                      {(t.owner_agent_id ||
+                        t.reviewer_agent_id ||
+                        t.required_capabilities.length > 0 ||
                         (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
                         <div className="chip-row">
+                          {t.owner_agent_id && (
+                            <span className="chip">owner:{agentLabel(t.owner_agent_id)}</span>
+                          )}
+                          {t.reviewer_agent_id && (
+                            <span className="chip">rev:{agentLabel(t.reviewer_agent_id)}</span>
+                          )}
                           {t.required_capabilities.map((c) => (
                             <span key={c} className="chip">{c}</span>
                           ))}
@@ -447,6 +512,13 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                               Make Epic
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openAssignModal(t)}
+                          >
+                            Assign
+                          </button>
                           {kindOf(t) === 'epic' && (
                             <button
                               type="button"
@@ -575,6 +647,61 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
               </div>
               <button type="submit" className="btn btn-primary btn-block">
                 Create {taskKind === 'epic' ? 'Epic' : taskKind === 'subtask' ? 'Subtask' : 'Open Task'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {assignTarget && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="assign-modal-title">
+          <div className="modal-card">
+            <div className="modal-header">
+              <h2 id="assign-modal-title">Assign Owner &amp; Reviewer</h2>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setAssignTarget(null)}
+              >
+                Close
+              </button>
+            </div>
+            <p className="page-desc" style={{ marginTop: 0 }}>{assignTarget.title}</p>
+            <form onSubmit={handleAssignSubmit}>
+              <div className="field">
+                <label htmlFor="assign-owner">Owner (can manage &amp; reassign)</label>
+                <select
+                  id="assign-owner"
+                  className="select"
+                  value={assignOwner}
+                  onChange={(e) => setAssignOwner(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.id.slice(0, 8)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="assign-reviewer">Reviewer (read-only on task definitions)</label>
+                <select
+                  id="assign-reviewer"
+                  className="select"
+                  value={assignReviewer}
+                  onChange={(e) => setAssignReviewer(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.id.slice(0, 8)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button id="btn-save-assignment" type="submit" className="btn btn-primary btn-block">
+                Save Assignment
               </button>
             </form>
           </div>

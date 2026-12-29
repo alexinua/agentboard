@@ -24,7 +24,11 @@ export type SchedulerState = components['schemas']['SchedulerState'];
 export type SkillSummaryView = components['schemas']['SkillSummaryView'];
 export type SkillVersionView = components['schemas']['SkillVersionView'];
 export type TaskKind = 'epic' | 'task' | 'subtask';
-export type Task = components['schemas']['Task'] & { task_kind?: TaskKind };
+export type Task = components['schemas']['Task'] & {
+  task_kind?: TaskKind;
+  owner_agent_id?: string;
+  reviewer_agent_id?: string;
+};
 export type User = components['schemas']['User'];
 export type Workspace = components['schemas']['Workspace'];
 
@@ -274,6 +278,16 @@ export const api = {
     req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/cancel`),
   convertTaskToEpic: (c: SessionCreds, taskId: string) =>
     req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/convert-to-epic`),
+  assignTask: (
+    c: SessionCreds,
+    taskId: string,
+    body: {
+      set_owner?: boolean;
+      owner_agent_id?: string | null;
+      set_reviewer?: boolean;
+      reviewer_agent_id?: string | null;
+    },
+  ) => req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/assign`, body),
 
   searchMemories: (
     c: SessionCreds,

@@ -46,6 +46,8 @@ type Task struct {
 	ActiveClaim          *TaskClaim      `json:"active_claim,omitempty"`
 	Revision             int             `json:"revision"`
 	CreatedByAgentID     *uuid.UUID      `json:"created_by_agent_id,omitempty"`
+	OwnerAgentID         *uuid.UUID      `json:"owner_agent_id,omitempty"`
+	ReviewerAgentID      *uuid.UUID      `json:"reviewer_agent_id,omitempty"`
 	ApprovedByAgentID    *uuid.UUID      `json:"approved_by_agent_id,omitempty"`
 	ApprovedAt           *time.Time      `json:"approved_at,omitempty"`
 	RejectionReason      string          `json:"rejection_reason,omitempty"`
@@ -89,6 +91,8 @@ type CreateTaskRequest struct {
 	Priority             *int            `json:"priority,omitempty"`
 	Budget               json.RawMessage `json:"budget,omitempty"`
 	DependsOnTaskIDs     []uuid.UUID     `json:"depends_on_task_ids,omitempty"`
+	OwnerAgentID         *uuid.UUID      `json:"owner_agent_id,omitempty"`
+	ReviewerAgentID      *uuid.UUID      `json:"reviewer_agent_id,omitempty"`
 }
 
 type UpdateTaskRequest struct {
@@ -102,6 +106,13 @@ type UpdateTaskRequest struct {
 	Priority             *int            `json:"priority,omitempty"`
 	Status               *string         `json:"status,omitempty"`
 	Budget               json.RawMessage `json:"budget,omitempty"`
+}
+
+type AssignTaskRequest struct {
+	SetOwner        bool       `json:"set_owner,omitempty"`
+	OwnerAgentID    *uuid.UUID `json:"owner_agent_id,omitempty"`
+	SetReviewer     bool       `json:"set_reviewer,omitempty"`
+	ReviewerAgentID *uuid.UUID `json:"reviewer_agent_id,omitempty"`
 }
 
 type ClaimTaskRequest struct {
