@@ -20,6 +20,8 @@ export type ProjectContext = components['schemas']['ProjectContext'];
 export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type RegisterAgentResponse = components['schemas']['RegisterAgentResponse'];
 export type SchedulerState = components['schemas']['SchedulerState'];
+export type SkillSummaryView = components['schemas']['SkillSummaryView'];
+export type SkillVersionView = components['schemas']['SkillVersionView'];
 export type Task = components['schemas']['Task'];
 export type User = components['schemas']['User'];
 export type Workspace = components['schemas']['Workspace'];
@@ -153,6 +155,25 @@ export const api = {
     req<{ agents: MyAgentView[] }>(c, 'GET', '/api/v1/users/me/agents'),
   revokeMyAgent: (c: SessionCreds, id: string) =>
     req<{ revoked: boolean; tokens_revoked: number }>(c, 'POST', `/api/v1/users/me/agents/${id}/revoke`),
+  searchSkills: (
+    c: SessionCreds,
+    params: { q?: string; capabilities?: string; verified_only?: boolean; risk_level?: string; limit?: number },
+  ) => {
+    const sp = new URLSearchParams();
+    if (params.q?.trim()) sp.set('q', params.q.trim());
+    if (params.capabilities?.trim()) sp.set('capabilities', params.capabilities.trim());
+    if (params.verified_only) sp.set('verified_only', 'true');
+    if (params.risk_level) sp.set('risk_level', params.risk_level);
+    if (params.limit) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return req<{ skills: SkillSummaryView[] }>(c, 'GET', `/api/v1/skills/search${qs ? `?${qs}` : ''}`);
+  },
+  getSkillVersion: (c: SessionCreds, namespace: string, slug: string, version: string) =>
+    req<SkillVersionView>(
+      c,
+      'GET',
+      `/api/v1/skills/@${encodeURIComponent(namespace)}/${encodeURIComponent(slug)}@${encodeURIComponent(version)}`,
+    ),
   listArtifacts: (c: SessionCreds, projectId: string) =>
     req<{ artifacts: Artifact[] }>(c, 'GET', `/api/v1/projects/${projectId}/artifacts?limit=50`),
   downloadArtifact: async (c: SessionCreds, artifactId: string, filename: string) => {

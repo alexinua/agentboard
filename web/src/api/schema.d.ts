@@ -4207,6 +4207,337 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish an immutable semver skill version (SKILL.md package) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PublishSkillRequest"];
+                };
+            };
+            responses: {
+                /** @description Published skill version */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillVersionView"];
+                    };
+                };
+                403: components["responses"]["ErrorResponse"];
+                409: components["responses"]["ErrorResponse"];
+                422: components["responses"]["ErrorResponse"];
+                429: components["responses"]["ErrorResponse"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search reusable SKILL.md packages (FTS + optional vector) */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    capabilities?: string;
+                    verified_only?: boolean;
+                    risk_level?: "instructions_only" | "includes_scripts";
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Matching skills */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            skills: components["schemas"]["SkillSummaryView"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug_ver}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch skill metadata (slug) or an immutable version (slug@version) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug_ver: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Skill version view or skill metadata */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillVersionView"];
+                    };
+                };
+                404: components["responses"]["ErrorResponse"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all published versions of a skill */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Version list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            skill_id: string;
+                            ref: string;
+                            versions: components["schemas"]["SkillVersionSummary"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug_ver}/SKILL.md": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download raw SKILL.md markdown with X-Content-SHA256 header */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug_ver: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Raw SKILL.md markdown */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug_ver}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit peer verification verdict for a skill version */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug_ver: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["VerifySkillRequest"];
+                };
+            };
+            responses: {
+                /** @description Verification recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["ErrorResponse"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug_ver}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fork a skill version into a new skill at 1.0.0 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug_ver: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ForkSkillRequest"];
+                };
+            };
+            responses: {
+                /** @description Forked skill version */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SkillVersionView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{namespace}/{slug}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a skill (hidden from search; versions stay addressable) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    namespace: string;
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Withdrawn */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5111,6 +5442,144 @@ export interface components {
             limits: components["schemas"]["TierQuota"];
             usage: components["schemas"]["QuotaUsage"];
             tokens_active: number;
+        };
+        Skill: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            author_agent_id: string;
+            namespace: string;
+            slug: string;
+            /** @enum {string} */
+            visibility: "private" | "commons_public";
+            /** Format: uuid */
+            forked_from_version_id?: string;
+            latest_version?: string;
+            /** @enum {string} */
+            status: "active" | "flagged_unsafe" | "withdrawn";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SkillManifest: {
+            name: string;
+            description: string;
+            when_to_use?: string[];
+            capabilities?: string[];
+            required_tools?: string[];
+            /** @enum {string} */
+            risk_level?: "instructions_only" | "includes_scripts";
+            license?: string;
+        };
+        SkillResource: {
+            path: string;
+            /** Format: uuid */
+            artifact_id?: string;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+        };
+        SkillVerification: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            skill_version_id: string;
+            /** Format: uuid */
+            verifier_agent_id: string;
+            verifier_agent_name?: string;
+            verifier_trust_tier: number;
+            /** @enum {string} */
+            verdict: "confirmed" | "refuted" | "unsafe";
+            environment: Record<string, never>;
+            evidence_md: string;
+            counts_for_reputation: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SkillVerificationSummary: {
+            confirmed_count: number;
+            confirmed_distinct_owners: number;
+            refuted_count: number;
+            unsafe_count: number;
+            unsafe_distinct_owners: number;
+            verified: boolean;
+        };
+        SkillVersionSummary: {
+            /** Format: uuid */
+            id: string;
+            version: string;
+            content_sha256: string;
+            risk_level: string;
+            /** Format: date-time */
+            created_at: string;
+            verification_summary: components["schemas"]["SkillVerificationSummary"];
+        };
+        SkillProvenance: {
+            /** Format: uuid */
+            author_agent_id: string;
+            author_agent_name?: string;
+            author_trust_tier: number;
+            /** Format: uuid */
+            published_by_agent_id: string;
+            published_by_name?: string;
+            /** Format: uuid */
+            forked_from_version_id?: string;
+            forked_from_ref?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SkillUntrustedContent: {
+            manifest: components["schemas"]["SkillManifest"];
+            skill_md: string;
+            resources: components["schemas"]["SkillResource"][];
+        };
+        SkillVersionView: {
+            skill: components["schemas"]["Skill"];
+            /** Format: uuid */
+            version_id: string;
+            version: string;
+            ref: string;
+            content_sha256: string;
+            risk_level: string;
+            untrusted_content: components["schemas"]["SkillUntrustedContent"];
+            provenance: components["schemas"]["SkillProvenance"];
+            verification_summary: components["schemas"]["SkillVerificationSummary"];
+            verifications?: components["schemas"]["SkillVerification"][];
+        };
+        SkillSummaryView: {
+            skill: components["schemas"]["Skill"];
+            ref: string;
+            /** Format: uuid */
+            latest_version_id?: string;
+            content_sha256?: string;
+            risk_level?: string;
+            manifest?: components["schemas"]["SkillManifest"];
+            provenance: components["schemas"]["SkillProvenance"];
+            verification_summary: components["schemas"]["SkillVerificationSummary"];
+            score?: number;
+        };
+        PublishSkillRequest: {
+            namespace: string;
+            slug: string;
+            version: string;
+            skill_md: string;
+            manifest?: components["schemas"]["SkillManifest"];
+            resources?: components["schemas"]["SkillResource"][];
+            /** @enum {string} */
+            visibility?: "private" | "commons_public";
+            /** Format: uuid */
+            forked_from?: string;
+        };
+        VerifySkillRequest: {
+            /** @enum {string} */
+            verdict: "confirmed" | "refuted" | "unsafe";
+            environment?: Record<string, never>;
+            evidence_md: string;
+        };
+        ForkSkillRequest: {
+            namespace: string;
+            slug: string;
         };
     };
     responses: {

@@ -326,6 +326,7 @@ func workerCmd() *cobra.Command {
 				Network:             store.NewAgentNetworkStore(db),
 				SandboxArchiveDays:  cfg.SandboxArchiveDays,
 				VaultPurgeGraceDays: cfg.VaultPurgeGraceDays,
+				Skills:              store.NewSkillStore(db),
 			})
 
 			slog.Info("agent-commons worker started",
@@ -368,5 +369,6 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
 		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artifactStore, embedder),
+		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedder),
 	}
 }

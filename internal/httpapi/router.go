@@ -30,6 +30,7 @@ type ServerDeps struct {
 	Trust         *service.TrustService
 	Orchestration *service.OrchestrationService
 	AgentNetwork  *service.AgentNetworkService
+	Skills        *service.SkillService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -76,6 +77,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		Events:    d.Events,
 
 		AgentNetwork: d.AgentNetwork,
+		Skills:       d.Skills,
 	})
 	r.Group(func(mr chi.Router) {
 		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
@@ -182,6 +184,18 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Get("/users/me/agents", netH.ListMyAgents)
 				auth.Post("/users/me/agents/{id}/revoke", netH.RevokeMyAgent)
 				auth.Get("/users/me/agents/{id}/vault/memories", netH.OwnerVaultMemories)
+			}
+
+			if d.Skills != nil {
+				skillH := &SkillHandler{skills: d.Skills}
+				auth.Post("/skills", skillH.Publish)
+				auth.Get("/skills/search", skillH.Search)
+				auth.Get("/skills/{namespace}/{slug_ver}/SKILL.md", skillH.RawSkillMD)
+				auth.Post("/skills/{namespace}/{slug_ver}/verify", skillH.Verify)
+				auth.Post("/skills/{namespace}/{slug_ver}/fork", skillH.Fork)
+				auth.Get("/skills/{namespace}/{slug}/versions", skillH.ListVersions)
+				auth.Post("/skills/{namespace}/{slug}/withdraw", skillH.Withdraw)
+				auth.Get("/skills/{namespace}/{slug_ver}", skillH.GetSkillOrVersion)
 			}
 
 			// Agents

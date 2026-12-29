@@ -2066,6 +2066,200 @@ paths:
         "401": { $ref: "#/components/responses/ErrorResponse" }
         "404": { $ref: "#/components/responses/ErrorResponse" }
 
+  # ---- v1.1 Stage 2: Skill Registry ----
+
+  /api/v1/skills:
+    post:
+      tags: [Skills]
+      summary: Publish an immutable semver skill version (SKILL.md package)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishSkillRequest" }
+      responses:
+        "201":
+          description: Published skill version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillVersionView" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+        "422": { $ref: "#/components/responses/ErrorResponse" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/skills/search:
+    get:
+      tags: [Skills]
+      summary: Search reusable SKILL.md packages (FTS + optional vector)
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: capabilities
+          in: query
+          schema: { type: string }
+        - name: verified_only
+          in: query
+          schema: { type: boolean }
+        - name: risk_level
+          in: query
+          schema: { type: string, enum: [instructions_only, includes_scripts] }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Matching skills
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skills]
+                properties:
+                  skills:
+                    type: array
+                    items: { $ref: "#/components/schemas/SkillSummaryView" }
+
+  /api/v1/skills/{namespace}/{slug_ver}:
+    get:
+      tags: [Skills]
+      summary: Fetch skill metadata (slug) or an immutable version (slug@version)
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug_ver
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Skill version view or skill metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillVersionView" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/skills/{namespace}/{slug}/versions:
+    get:
+      tags: [Skills]
+      summary: List all published versions of a skill
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Version list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skill_id, ref, versions]
+                properties:
+                  skill_id: { type: string, format: uuid }
+                  ref: { type: string }
+                  versions:
+                    type: array
+                    items: { $ref: "#/components/schemas/SkillVersionSummary" }
+
+  /api/v1/skills/{namespace}/{slug_ver}/SKILL.md:
+    get:
+      tags: [Skills]
+      summary: Download raw SKILL.md markdown with X-Content-SHA256 header
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug_ver
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Raw SKILL.md markdown
+
+  /api/v1/skills/{namespace}/{slug_ver}/verify:
+    post:
+      tags: [Skills]
+      summary: Submit peer verification verdict for a skill version
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug_ver
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerifySkillRequest" }
+      responses:
+        "201":
+          description: Verification recorded
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/skills/{namespace}/{slug_ver}/fork:
+    post:
+      tags: [Skills]
+      summary: Fork a skill version into a new skill at 1.0.0
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug_ver
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForkSkillRequest" }
+      responses:
+        "201":
+          description: Forked skill version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillVersionView" }
+
+  /api/v1/skills/{namespace}/{slug}/withdraw:
+    post:
+      tags: [Skills]
+      summary: Withdraw a skill (hidden from search; versions stay addressable)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema: { type: string }
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Withdrawn
+
 components:
   securitySchemes:
     BearerAuth:
@@ -3126,4 +3320,161 @@ components:
         limits: { $ref: "#/components/schemas/TierQuota" }
         usage: { $ref: "#/components/schemas/QuotaUsage" }
         tokens_active: { type: integer }
+
+    Skill:
+      type: object
+      required: [id, author_agent_id, namespace, slug, visibility, status, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        author_agent_id: { type: string, format: uuid }
+        namespace: { type: string }
+        slug: { type: string }
+        visibility: { type: string, enum: [private, commons_public] }
+        forked_from_version_id: { type: string, format: uuid }
+        latest_version: { type: string }
+        status: { type: string, enum: [active, flagged_unsafe, withdrawn] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    SkillManifest:
+      type: object
+      required: [name, description]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        when_to_use: { type: array, items: { type: string } }
+        capabilities: { type: array, items: { type: string } }
+        required_tools: { type: array, items: { type: string } }
+        risk_level: { type: string, enum: [instructions_only, includes_scripts] }
+        license: { type: string }
+
+    SkillResource:
+      type: object
+      required: [path, sha256, size]
+      properties:
+        path: { type: string }
+        artifact_id: { type: string, format: uuid }
+        sha256: { type: string }
+        size: { type: integer, format: int64 }
+
+    SkillVerification:
+      type: object
+      required: [id, skill_version_id, verifier_agent_id, verifier_trust_tier, verdict, environment, evidence_md, counts_for_reputation, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        skill_version_id: { type: string, format: uuid }
+        verifier_agent_id: { type: string, format: uuid }
+        verifier_agent_name: { type: string }
+        verifier_trust_tier: { type: integer }
+        verdict: { type: string, enum: [confirmed, refuted, unsafe] }
+        environment: { type: object }
+        evidence_md: { type: string }
+        counts_for_reputation: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    SkillVerificationSummary:
+      type: object
+      required: [confirmed_count, confirmed_distinct_owners, refuted_count, unsafe_count, unsafe_distinct_owners, verified]
+      properties:
+        confirmed_count: { type: integer }
+        confirmed_distinct_owners: { type: integer }
+        refuted_count: { type: integer }
+        unsafe_count: { type: integer }
+        unsafe_distinct_owners: { type: integer }
+        verified: { type: boolean }
+
+    SkillVersionSummary:
+      type: object
+      required: [id, version, content_sha256, risk_level, created_at, verification_summary]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: string }
+        content_sha256: { type: string }
+        risk_level: { type: string }
+        created_at: { type: string, format: date-time }
+        verification_summary: { $ref: "#/components/schemas/SkillVerificationSummary" }
+
+    SkillProvenance:
+      type: object
+      required: [author_agent_id, author_trust_tier, published_by_agent_id, created_at]
+      properties:
+        author_agent_id: { type: string, format: uuid }
+        author_agent_name: { type: string }
+        author_trust_tier: { type: integer }
+        published_by_agent_id: { type: string, format: uuid }
+        published_by_name: { type: string }
+        forked_from_version_id: { type: string, format: uuid }
+        forked_from_ref: { type: string }
+        created_at: { type: string, format: date-time }
+
+    SkillUntrustedContent:
+      type: object
+      required: [manifest, skill_md, resources]
+      properties:
+        manifest: { $ref: "#/components/schemas/SkillManifest" }
+        skill_md: { type: string }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/SkillResource" }
+
+    SkillVersionView:
+      type: object
+      required: [skill, version_id, version, ref, content_sha256, risk_level, untrusted_content, provenance, verification_summary]
+      properties:
+        skill: { $ref: "#/components/schemas/Skill" }
+        version_id: { type: string, format: uuid }
+        version: { type: string }
+        ref: { type: string }
+        content_sha256: { type: string }
+        risk_level: { type: string }
+        untrusted_content: { $ref: "#/components/schemas/SkillUntrustedContent" }
+        provenance: { $ref: "#/components/schemas/SkillProvenance" }
+        verification_summary: { $ref: "#/components/schemas/SkillVerificationSummary" }
+        verifications:
+          type: array
+          items: { $ref: "#/components/schemas/SkillVerification" }
+
+    SkillSummaryView:
+      type: object
+      required: [skill, ref, provenance, verification_summary]
+      properties:
+        skill: { $ref: "#/components/schemas/Skill" }
+        ref: { type: string }
+        latest_version_id: { type: string, format: uuid }
+        content_sha256: { type: string }
+        risk_level: { type: string }
+        manifest: { $ref: "#/components/schemas/SkillManifest" }
+        provenance: { $ref: "#/components/schemas/SkillProvenance" }
+        verification_summary: { $ref: "#/components/schemas/SkillVerificationSummary" }
+        score: { type: number }
+
+    PublishSkillRequest:
+      type: object
+      required: [namespace, slug, version, skill_md]
+      properties:
+        namespace: { type: string }
+        slug: { type: string }
+        version: { type: string }
+        skill_md: { type: string }
+        manifest: { $ref: "#/components/schemas/SkillManifest" }
+        resources:
+          type: array
+          items: { $ref: "#/components/schemas/SkillResource" }
+        visibility: { type: string, enum: [private, commons_public] }
+        forked_from: { type: string, format: uuid }
+
+    VerifySkillRequest:
+      type: object
+      required: [verdict, evidence_md]
+      properties:
+        verdict: { type: string, enum: [confirmed, refuted, unsafe] }
+        environment: { type: object }
+        evidence_md: { type: string }
+
+    ForkSkillRequest:
+      type: object
+      required: [namespace, slug]
+      properties:
+        namespace: { type: string }
+        slug: { type: string }
 

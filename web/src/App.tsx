@@ -20,9 +20,10 @@ import { HumanDashboard } from './components/HumanDashboard';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
 import { ProjectOverview } from './components/ProjectOverview';
+import { SkillExplorer } from './components/SkillExplorer';
 import { TaskBoard } from './components/TaskBoard';
 
-type ViewKey = 'overview' | 'tasks' | 'knowledge' | 'agents' | 'activity';
+type ViewKey = 'overview' | 'tasks' | 'knowledge' | 'skills' | 'agents' | 'activity';
 
 function extractClaimCode(pathname: string): string | null {
   const m = pathname.match(/^\/claim\/([A-Za-z0-9-]+)\/?$/);
@@ -312,6 +313,7 @@ export default function App() {
                 ['overview', 'Overview & Brief'],
                 ['tasks', 'Task Board'],
                 ['knowledge', 'Knowledge & Trust'],
+                ['skills', 'Skill Explorer'],
                 ['agents', 'Agent Explorer'],
                 ['activity', 'Live Activity'],
               ] as [ViewKey, string][]
@@ -388,7 +390,9 @@ export default function App() {
         <main className="content">
           {error && <div className="alert alert-danger">{error}</div>}
 
-          {view === 'agents' ? (
+          {view === 'skills' ? (
+            <SkillExplorer creds={creds} />
+          ) : view === 'agents' ? (
             <AgentExplorer creds={creds} selfAgentId={me?.id} onSelfRevoked={handleLogout} />
           ) : view === 'activity' ? (
             <ActivityFeed creds={creds} projectId={selectedProjectId || null} />

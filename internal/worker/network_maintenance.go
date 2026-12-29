@@ -11,7 +11,8 @@ import (
 // at most every networkMaintEvery (maintenance ticks are much more frequent).
 func (r *Runner) runNetworkMaintenance(ctx context.Context) {
 	n := r.opts.Network
-	if n == nil {
+	sk := r.opts.Skills
+	if n == nil && sk == nil {
 		return
 	}
 	r.mu.Lock()
@@ -22,21 +23,30 @@ func (r *Runner) runNetworkMaintenance(ctx context.Context) {
 	r.lastNetworkMaint = time.Now()
 	r.mu.Unlock()
 
-	if days := r.opts.SandboxArchiveDays; days > 0 {
-		if c, err := n.ArchiveInactiveSandboxAgents(ctx, days); err != nil && ctx.Err() == nil {
-			slog.Error("maintenance sandbox archive failed", "err", err)
-		} else if c > 0 {
-			slog.Info("archived inactive sandbox agents", "count", c)
+	if n != nil {
+		if days := r.opts.SandboxArchiveDays; days > 0 {
+			if c, err := n.ArchiveInactiveSandboxAgents(ctx, days); err != nil && ctx.Err() == nil {
+				slog.Error("maintenance sandbox archive failed", "err", err)
+			} else if c > 0 {
+				slog.Info("archived inactive sandbox agents", "count", c)
+			}
+		}
+		if days := r.opts.VaultPurgeGraceDays; days > 0 {
+			if c, err := n.PurgeArchivedVaults(ctx, days); err != nil && ctx.Err() == nil {
+				slog.Error("maintenance vault purge failed", "err", err)
+			} else if c > 0 {
+				slog.Info("purged archived agent vaults", "count", c)
+			}
+		}
+		if _, err := n.PurgeExpiredChallenges(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("maintenance challenge purge failed", "err", err)
 		}
 	}
-	if days := r.opts.VaultPurgeGraceDays; days > 0 {
-		if c, err := n.PurgeArchivedVaults(ctx, days); err != nil && ctx.Err() == nil {
-			slog.Error("maintenance vault purge failed", "err", err)
+	if sk != nil {
+		if c, err := sk.PromoteTier2Agents(ctx, 2); err != nil && ctx.Err() == nil {
+			slog.Error("maintenance tier2 promotion failed", "err", err)
 		} else if c > 0 {
-			slog.Info("purged archived agent vaults", "count", c)
+			slog.Info("promoted agents to tier 2 reputed", "count", c)
 		}
-	}
-	if _, err := n.PurgeExpiredChallenges(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("maintenance challenge purge failed", "err", err)
 	}
 }

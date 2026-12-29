@@ -32,6 +32,9 @@ type Options struct {
 	Network             *store.AgentNetworkStore
 	SandboxArchiveDays  int
 	VaultPurgeGraceDays int
+
+	// Skill Registry / Tier 2 promotion (v1.1 Stage 2). Nil Skills disables it.
+	Skills *store.SkillStore
 }
 
 // networkMaintEvery throttles agent-network housekeeping relative to the maintenance tick.

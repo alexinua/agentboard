@@ -29,6 +29,8 @@ type Deps struct {
 
 	// AgentNetwork (optional) enables v1.1 vault/quota/claim tools.
 	AgentNetwork *service.AgentNetworkService
+	// Skills (optional) enables v1.1 Stage 2 Skill Registry tools.
+	Skills *service.SkillService
 }
 
 // NewHandler builds a stateless Streamable HTTP MCP handler with all
@@ -43,6 +45,7 @@ func NewHandler(d Deps) http.Handler {
 
 	registerTools(srv, d)
 	registerAgentNetworkTools(srv, d)
+	registerSkillTools(srv, d)
 	registerResources(srv, d)
 
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
