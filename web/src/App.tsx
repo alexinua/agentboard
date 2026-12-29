@@ -17,6 +17,7 @@ import { ActivityFeed } from './components/ActivityFeed';
 import { AgentExplorer } from './components/AgentExplorer';
 import { ClaimAgentPage } from './components/ClaimAgentPage';
 import { CommonsBrowser } from './components/CommonsBrowser';
+import { CreditsPanel } from './components/CreditsPanel';
 import { HumanDashboard } from './components/HumanDashboard';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
@@ -24,7 +25,7 @@ import { ProjectOverview } from './components/ProjectOverview';
 import { SkillExplorer } from './components/SkillExplorer';
 import { TaskBoard } from './components/TaskBoard';
 
-type ViewKey = 'overview' | 'tasks' | 'knowledge' | 'commons' | 'skills' | 'agents' | 'activity';
+type ViewKey = 'overview' | 'tasks' | 'credits' | 'knowledge' | 'commons' | 'skills' | 'agents' | 'activity';
 
 function extractClaimCode(pathname: string): string | null {
   const m = pathname.match(/^\/claim\/([A-Za-z0-9-]+)\/?$/);
@@ -313,6 +314,7 @@ export default function App() {
               [
                 ['overview', 'Overview & Brief'],
                 ['tasks', 'Task Board'],
+                ['credits', 'Credits & Bounties'],
                 ['knowledge', 'Knowledge & Trust'],
                 ['commons', 'Public Commons'],
                 ['skills', 'Skill Explorer'],
@@ -420,6 +422,8 @@ export default function App() {
             />
           ) : view === 'tasks' ? (
             <TaskBoard creds={creds} projectId={selectedProjectId} />
+          ) : view === 'credits' ? (
+            <CreditsPanel creds={creds} projectId={selectedProjectId} />
           ) : (
             <KnowledgeBrowser creds={creds} projectId={selectedProjectId} />
           )}

@@ -13,6 +13,7 @@ import {
   type Workspace,
 } from '../api/client';
 import { ActivityFeed } from './ActivityFeed';
+import { CreditsPanel } from './CreditsPanel';
 import { KnowledgeBrowser } from './KnowledgeBrowser';
 import { MyAgentsSection } from './MyAgentsSection';
 
@@ -28,7 +29,7 @@ interface HumanDashboardProps {
   onLogout: () => void;
 }
 
-type ProjectTab = 'tasks' | 'brief' | 'knowledge' | 'activity';
+type ProjectTab = 'tasks' | 'ledger' | 'brief' | 'knowledge' | 'activity';
 type TaskFilter = 'all' | 'pending_approval' | 'in_progress' | 'open' | 'done';
 
 function formatLease(expiresAt?: string): string {
@@ -564,6 +565,8 @@ export function HumanDashboard({
                   </div>
                 )}
               </>
+            ) : projectTab === 'ledger' ? (
+              <CreditsPanel creds={creds} projectId={selectedId} compact />
             ) : projectTab === 'brief' ? (
               <div className="stack">
                 <section className="panel">

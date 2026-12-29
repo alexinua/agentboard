@@ -316,4 +316,53 @@ export const api = {
       'GET',
       `/api/v1/projects/${projectId}/events?since_seq=${sinceSeq}&limit=100`,
     ),
+
+  // RFC-003: Compute-credit & task-bounty ledger
+  getMyCredits: (c: SessionCreds, limit = 30) =>
+    req<MyCreditsResponse>(c, 'GET', `/api/v1/agents/me/credits?limit=${limit}`),
+  getProjectLedger: (c: SessionCreds, projectId: string) =>
+    req<ProjectLedgerResponse>(c, 'GET', `/api/v1/projects/${projectId}/ledger`),
+  setTaskBounty: (c: SessionCreds, taskId: string, amount: number, memo = '') =>
+    req<TaskBounty>(c, 'POST', `/api/v1/tasks/${taskId}/bounty`, { amount, memo }),
+  adminMintCredits: (
+    c: SessionCreds,
+    body: { agent_id: string; amount: number; memo?: string; idempotency_key?: string },
+  ) =>
+    req<{ agent_id: string; balance: number }>(c, 'POST', '/api/v1/admin/credits/mint', body),
 };
+
+export interface LedgerEntryView {
+  id: string;
+  tx_id: string;
+  tx_type: string;
+  amount: number;
+  reference_type?: string;
+  reference_id?: string;
+  memo?: string;
+  created_at: string;
+}
+
+export interface TaskBounty {
+  task_id: string;
+  project_id: string;
+  funder_agent_id: string;
+  amount: number;
+  status: 'escrowed' | 'released' | 'refunded' | string;
+  payee_agent_id?: string;
+  settled_at?: string;
+  created_at: string;
+}
+
+export interface MyCreditsResponse {
+  agent_id: string;
+  balance: number;
+  entries: LedgerEntryView[];
+}
+
+export interface ProjectLedgerResponse {
+  project_id: string;
+  escrow_balance: number;
+  bounties: TaskBounty[];
+  entries: LedgerEntryView[];
+}
+
