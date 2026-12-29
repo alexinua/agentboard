@@ -120,12 +120,14 @@ func (s *TaskStore) CreateTask(ctx context.Context, p CreateTaskParams) (domain.
 	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks (
 			id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
-			required_capabilities, status, priority, delegation_depth, budget, artifact_refs, created_by_agent_id
+			required_capabilities, status, priority, delegation_depth, budget, artifact_refs, created_by_agent_id,
+			approved_by_agent_id, approved_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		RETURNING revision, created_at, updated_at
 	`, t.ID, t.ProjectID, t.ParentTaskID, t.Title, t.DescriptionMD, t.Requirements, t.AcceptanceCriteria,
-		reqCapsJSON, t.Status, t.Priority, t.DelegationDepth, t.Budget, t.ArtifactRefs, t.CreatedByAgentID).
+		reqCapsJSON, t.Status, t.Priority, t.DelegationDepth, t.Budget, t.ArtifactRefs, t.CreatedByAgentID,
+		t.ApprovedByAgentID, t.ApprovedAt).
 		Scan(&t.Revision, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, fmt.Errorf("insert task: %w", err)
@@ -141,7 +143,7 @@ func (s *TaskStore) CreateTask(ctx context.Context, p CreateTaskParams) (domain.
 	}
 
 	if s.events != nil {
-		payload, _ := json.Marshal(map[string]any{"task_id": t.ID, "title": t.Title, "priority": t.Priority})
+		payload, _ := json.Marshal(map[string]any{"task_id": t.ID, "title": t.Title, "priority": t.Priority, "status": t.Status})
 		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
 			WorkspaceID: &p.WorkspaceID,
 			ProjectID:   &t.ProjectID,
@@ -215,12 +217,14 @@ func (s *TaskStore) GetTask(ctx context.Context, id uuid.UUID) (domain.Task, err
 	err := s.db.Read.QueryRow(ctx, `
 		SELECT id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
-			artifact_refs, revision, created_by_agent_id, created_at, updated_at
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
 		FROM tasks WHERE id = $1
 	`, id).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -239,7 +243,8 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 	rows, err := s.db.Read.Query(ctx, `
 		SELECT t.id, t.project_id, t.parent_task_id, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
-			t.artifact_refs, t.revision, t.created_by_agent_id, t.created_at, t.updated_at
+			t.artifact_refs, t.revision, t.created_by_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
+			t.created_at, t.updated_at
 		FROM tasks t
 		WHERE t.project_id = $1
 		  AND ($2 = '' OR t.status = $2)
@@ -266,7 +271,8 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 		if err := rows.Scan(
 			&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 			&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-			&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+			&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+			&t.CreatedAt, &t.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -305,12 +311,14 @@ func (s *TaskStore) UpdateTask(ctx context.Context, taskID uuid.UUID, req domain
 		WHERE id = $1 AND revision = $2
 		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
-			artifact_refs, revision, created_by_agent_id, created_at, updated_at
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
 	`, taskID, req.ExpectedRevision, req.Title, req.DescriptionMD, nullBytes(req.Requirements),
 		nullBytes(req.AcceptanceCriteria), reqCapsArg, req.Priority, req.Status, nullBytes(req.Budget)).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -390,7 +398,8 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 	err = tx.QueryRow(ctx, `
 		SELECT t.id, t.project_id, t.parent_task_id, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
-			t.artifact_refs, t.revision, t.created_by_agent_id, t.created_at, t.updated_at
+			t.artifact_refs, t.revision, t.created_by_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
+			t.created_at, t.updated_at
 		FROM tasks t
 		WHERE t.project_id = $1
 		  AND t.status = 'open'
@@ -405,7 +414,8 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 	`, projectID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -645,11 +655,13 @@ func (s *TaskStore) SubmitTask(ctx context.Context, workspaceID, projectID, task
 		WHERE id = $1
 		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
-			artifact_refs, revision, created_by_agent_id, created_at, updated_at
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
 	`, taskID, targetStatus, req.ResultSummaryMD, req.ArtifactRefs).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		return t, err
@@ -711,11 +723,13 @@ func (s *TaskStore) CancelTask(ctx context.Context, workspaceID, projectID, task
 		WHERE id = $1 AND project_id = $2
 		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
-			artifact_refs, revision, created_by_agent_id, created_at, updated_at
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
 	`, taskID, projectID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
-		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -741,6 +755,147 @@ func (s *TaskStore) CancelTask(ctx context.Context, workspaceID, projectID, task
 	if err := tx.Commit(ctx); err != nil {
 		return t, err
 	}
+	return t, nil
+}
+
+// ApproveTask atomically transitions a pending_approval task to open for execution.
+func (s *TaskStore) ApproveTask(ctx context.Context, workspaceID, projectID, taskID uuid.UUID, approverAgentID *uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {
+	tx, err := s.db.Write.Begin(ctx)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	err = tx.QueryRow(ctx, `
+		SELECT status FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Task{}, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
+		}
+		return domain.Task{}, err
+	}
+	if status != domain.TaskStatusPendingApproval {
+		return domain.Task{}, domain.ErrConflict("TASK_NOT_PENDING_APPROVAL", "task is not pending approval (status: "+status+")", false)
+	}
+
+	var t domain.Task
+	var reqCapsJSON []byte
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks SET
+			status = 'open',
+			priority = COALESCE($3, priority),
+			approved_by_agent_id = $4,
+			approved_at = now(),
+			rejection_reason = '',
+			revision = revision + 1,
+			updated_at = now()
+		WHERE id = $1 AND project_id = $2
+		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
+	`, taskID, projectID, req.Priority, approverAgentID).Scan(
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(reqCapsJSON, &t.RequiredCapabilities)
+
+	if s.events != nil {
+		payload, _ := json.Marshal(map[string]any{"task_id": taskID, "priority": t.Priority, "note": req.Note})
+		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+			WorkspaceID: &workspaceID,
+			ProjectID:   &projectID,
+			TaskID:      &taskID,
+			AgentID:     approverAgentID,
+			EventType:   "task.approved",
+			EntityType:  "task",
+			EntityID:    &taskID,
+			Payload:     payload,
+		})
+		if err != nil {
+			return t, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return t, err
+	}
+	t.DependsOnTaskIDs, _ = s.loadDeps(ctx, t.ID)
+	return t, nil
+}
+
+// RejectTask atomically transitions a pending_approval task to cancelled with a rejection reason.
+func (s *TaskStore) RejectTask(ctx context.Context, workspaceID, projectID, taskID uuid.UUID, rejectorAgentID *uuid.UUID, reason string) (domain.Task, error) {
+	tx, err := s.db.Write.Begin(ctx)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	err = tx.QueryRow(ctx, `
+		SELECT status FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Task{}, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
+		}
+		return domain.Task{}, err
+	}
+	if status != domain.TaskStatusPendingApproval {
+		return domain.Task{}, domain.ErrConflict("TASK_NOT_PENDING_APPROVAL", "task is not pending approval (status: "+status+")", false)
+	}
+
+	var t domain.Task
+	var reqCapsJSON []byte
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks SET
+			status = 'cancelled',
+			rejection_reason = $3,
+			revision = revision + 1,
+			updated_at = now()
+		WHERE id = $1 AND project_id = $2
+		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
+	`, taskID, projectID, reason).Scan(
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(reqCapsJSON, &t.RequiredCapabilities)
+
+	if s.events != nil {
+		payload, _ := json.Marshal(map[string]any{"task_id": taskID, "reason": reason})
+		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+			WorkspaceID: &workspaceID,
+			ProjectID:   &projectID,
+			TaskID:      &taskID,
+			AgentID:     rejectorAgentID,
+			EventType:   "task.rejected",
+			EntityType:  "task",
+			EntityID:    &taskID,
+			Payload:     payload,
+		})
+		if err != nil {
+			return t, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return t, err
+	}
+	t.DependsOnTaskIDs, _ = s.loadDeps(ctx, t.ID)
 	return t, nil
 }
 

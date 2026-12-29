@@ -190,6 +190,8 @@ func NewRouter(d ServerDeps) http.Handler {
 			auth.Post("/tasks/{id}/release", tasksH.Release)
 			auth.Post("/tasks/{id}/delegate", tasksH.Delegate)
 			auth.Post("/tasks/{id}/submit", tasksH.Submit)
+			auth.Post("/tasks/{id}/approve", tasksH.Approve)
+			auth.Post("/tasks/{id}/reject", tasksH.Reject)
 			auth.Post("/tasks/{id}/cancel", tasksH.Cancel)
 			auth.Get("/tasks/{id}/history", tasksH.History)
 			auth.Get("/tasks/{id}/events", eventsH.ListTaskEvents)

@@ -168,6 +168,10 @@ export const api = {
   ) => req<Task>(c, 'POST', `/api/v1/projects/${projectId}/tasks`, body),
   releaseTask: (c: SessionCreds, taskId: string, force = true) =>
     req<{ released: boolean }>(c, 'POST', `/api/v1/tasks/${taskId}/release`, { force }),
+  approveTask: (c: SessionCreds, taskId: string, body?: { priority?: number; note?: string }) =>
+    req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/approve`, body ?? {}),
+  rejectTask: (c: SessionCreds, taskId: string, reason = '') =>
+    req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/reject`, { reason }),
   cancelTask: (c: SessionCreds, taskId: string) =>
     req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/cancel`),
 

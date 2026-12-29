@@ -1150,6 +1150,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DelegateTaskResponse" }
 
+  /api/v1/tasks/{id}/approve:
+    post:
+      tags: [Tasks]
+      summary: Coordinator (maintainer+) approves a pending_approval task so workers can claim it
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApproveTaskRequest" }
+      responses:
+        "200":
+          description: Task approved and moved to open
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/tasks/{id}/reject:
+    post:
+      tags: [Tasks]
+      summary: Coordinator (maintainer+) rejects a pending_approval task and cancels it
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RejectTaskRequest" }
+      responses:
+        "200":
+          description: Task rejected and cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+
   /api/v1/tasks/{id}/submit:
     post:
       tags: [Tasks]
@@ -1931,7 +1971,7 @@ components:
         requirements: { type: object }
         acceptance_criteria: { type: array, items: {} }
         required_capabilities: { type: array, items: { type: string } }
-        status: { type: string, enum: [open, claimed, in_review, done, blocked, cancelled] }
+        status: { type: string, enum: [pending_approval, open, claimed, in_review, done, blocked, cancelled] }
         priority: { type: integer }
         delegation_depth: { type: integer }
         budget: { type: object }
@@ -1941,8 +1981,22 @@ components:
         active_claim: { $ref: "#/components/schemas/TaskClaim" }
         revision: { type: integer }
         created_by_agent_id: { type: string, format: uuid }
+        approved_by_agent_id: { type: string, format: uuid }
+        approved_at: { type: string, format: date-time }
+        rejection_reason: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    ApproveTaskRequest:
+      type: object
+      properties:
+        priority: { type: integer }
+        note: { type: string }
+
+    RejectTaskRequest:
+      type: object
+      properties:
+        reason: { type: string }
 
     TaskClaim:
       type: object

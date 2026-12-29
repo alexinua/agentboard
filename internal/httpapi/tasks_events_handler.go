@@ -243,6 +243,44 @@ func (h *TasksHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+func (h *TasksHandler) Approve(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req domain.ApproveTaskRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	t, err := h.tasks.ApproveTask(r.Context(), authOf(r), id, req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (h *TasksHandler) Reject(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req domain.RejectTaskRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	t, err := h.tasks.RejectTask(r.Context(), authOf(r), id, req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
 func (h *TasksHandler) History(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "id"), "id")
 	if err != nil {

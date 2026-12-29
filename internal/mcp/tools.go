@@ -147,6 +147,14 @@ type contributionReviewInput struct {
 	ScopeMetadata  map[string]any `json:"scope_metadata,omitempty"`
 }
 
+type taskReviewInput struct {
+	TaskID   string `json:"task_id"`
+	Decision string `json:"decision"`
+	Priority *int   `json:"priority,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
 func registerTools(srv *mcp.Server, d Deps) {
 	// 1. agent_profile
 	mcp.AddTool[agentProfileInput, any](srv, &mcp.Tool{
@@ -637,5 +645,41 @@ func registerTools(srv *mcp.Server, d Deps) {
 			return toolError(err)
 		}
 		return jsonToolResult(map[string]any{"verification": v, "verification_status": status})
+	})
+
+	// 14. task_review (coordinator maintainer+ approval gate)
+	mcp.AddTool[taskReviewInput, any](srv, &mcp.Tool{
+		Name:        "task_review",
+		Description: "Coordinator (maintainer+) tool: approve or reject a pending_approval task before workers can claim it.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in taskReviewInput) (*mcp.CallToolResult, any, error) {
+		ac, err := resolveAuth(ctx, req.Extra, d)
+		if err != nil {
+			return toolError(err)
+		}
+		tid, err := parseUUIDField(in.TaskID, "task_id")
+		if err != nil {
+			return toolError(err)
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Decision)) {
+		case "approve":
+			task, err := d.Tasks.ApproveTask(ctx, ac, tid, domain.ApproveTaskRequest{
+				Priority: in.Priority,
+				Note:     in.Note,
+			})
+			if err != nil {
+				return toolError(err)
+			}
+			return jsonToolResult(task)
+		case "reject":
+			task, err := d.Tasks.RejectTask(ctx, ac, tid, domain.RejectTaskRequest{
+				Reason: in.Reason,
+			})
+			if err != nil {
+				return toolError(err)
+			}
+			return jsonToolResult(task)
+		default:
+			return toolError(domain.ErrValidation("INVALID_DECISION", "decision must be 'approve' or 'reject'"))
+		}
 	})
 }

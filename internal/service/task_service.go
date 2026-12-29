@@ -36,7 +36,7 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 	if err := ac.RequireNotTaskGrant(); err != nil {
 		return domain.Task{}, err
 	}
-	p, _, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleWorker)
+	p, role, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleWorker)
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -47,6 +47,20 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 	prio := 50
 	if req.Priority != nil {
 		prio = *req.Priority
+	}
+
+	isCoordinator := ac.IsAdmin || domain.RoleAtLeast(role, domain.RoleMaintainer)
+	initialStatus := domain.TaskStatusOpen
+	var approvedBy *uuid.UUID
+	var approvedAt *time.Time
+	if parseRequireTaskApproval(p.Settings) {
+		if isCoordinator {
+			now := time.Now().UTC()
+			approvedBy = ac.AgentID()
+			approvedAt = &now
+		} else {
+			initialStatus = domain.TaskStatusPendingApproval
+		}
 	}
 
 	maxDepth, maxChildren, maxPerDay := parseAutonomyLimits(p.Settings, s.cfg.MaxDelegationDepth, s.cfg.MaxChildTasks)
@@ -60,10 +74,13 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 			Requirements:         req.Requirements,
 			AcceptanceCriteria:   req.AcceptanceCriteria,
 			RequiredCapabilities: req.RequiredCapabilities,
+			Status:               initialStatus,
 			Priority:             prio,
 			Budget:               req.Budget,
 			DependsOnTaskIDs:     req.DependsOnTaskIDs,
 			CreatedByAgentID:     ac.AgentID(),
+			ApprovedByAgentID:    approvedBy,
+			ApprovedAt:           approvedAt,
 		},
 		WorkspaceID: p.WorkspaceID,
 		MaxDepth:    maxDepth,
@@ -123,8 +140,29 @@ func (s *TaskService) UpdateTask(ctx context.Context, ac *security.AuthContext, 
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if _, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleWorker); err != nil {
+	p, role, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleWorker)
+	if err != nil {
 		return domain.Task{}, err
+	}
+	isCoordinator := ac.IsAdmin || domain.RoleAtLeast(role, domain.RoleMaintainer)
+	if req.Status != nil {
+		st := *req.Status
+		switch st {
+		case domain.TaskStatusPendingApproval, domain.TaskStatusOpen, domain.TaskStatusClaimed, domain.TaskStatusInReview, domain.TaskStatusDone, domain.TaskStatusBlocked, domain.TaskStatusCancelled:
+		default:
+			return domain.Task{}, domain.ErrValidation("INVALID_STATUS", "invalid task status: "+st)
+		}
+		if t.Status == domain.TaskStatusPendingApproval && st != domain.TaskStatusPendingApproval {
+			return domain.Task{}, domain.ErrForbidden("APPROVAL_REQUIRED", "pending_approval tasks must be approved or rejected via /approve or /reject by a coordinator (maintainer+)")
+		}
+		if !isCoordinator && st == domain.TaskStatusCancelled {
+			return domain.Task{}, domain.ErrForbidden("INSUFFICIENT_ROLE", "cancelling tasks requires maintainer role")
+		}
+	}
+	if parseRequireTaskApproval(p.Settings) && !isCoordinator && t.Status != domain.TaskStatusPendingApproval {
+		if req.Title != nil || req.DescriptionMD != nil || len(req.Requirements) > 0 || len(req.AcceptanceCriteria) > 0 || req.RequiredCapabilities != nil {
+			return domain.Task{}, domain.ErrForbidden("MAINTAINER_REQUIRED", "cannot modify specification of an approved task; requires maintainer role")
+		}
 	}
 	return s.tasks.UpdateTask(ctx, taskID, req)
 }
@@ -276,6 +314,39 @@ func (s *TaskService) CancelTask(ctx context.Context, ac *security.AuthContext, 
 	return s.tasks.CancelTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID())
 }
 
+func (s *TaskService) ApproveTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleMaintainer)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if !ac.IsAdmin && t.CreatedByAgentID != nil && ac.Agent != nil && *t.CreatedByAgentID == ac.Agent.ID {
+		return domain.Task{}, domain.ErrForbidden("SELF_APPROVAL_FORBIDDEN", "task creator cannot approve their own task")
+	}
+	return s.tasks.ApproveTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
+}
+
+func (s *TaskService) RejectTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.RejectTaskRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleMaintainer)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return s.tasks.RejectTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), strings.TrimSpace(req.Reason))
+}
+
 func (s *TaskService) DelegateTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.DelegateTaskRequest) (domain.DelegateTaskResponse, error) {
 	if err := ac.RequireNotTaskGrant(); err != nil {
 		return domain.DelegateTaskResponse{}, err
@@ -284,7 +355,7 @@ func (s *TaskService) DelegateTask(ctx context.Context, ac *security.AuthContext
 	if err != nil {
 		return domain.DelegateTaskResponse{}, err
 	}
-	p, _, err := s.requireProjectRole(ctx, ac, parent.ProjectID, domain.RoleWorker)
+	p, role, err := s.requireProjectRole(ctx, ac, parent.ProjectID, domain.RoleWorker)
 	if err != nil {
 		return domain.DelegateTaskResponse{}, err
 	}
@@ -295,15 +366,31 @@ func (s *TaskService) DelegateTask(ctx context.Context, ac *security.AuthContext
 		if title == "" {
 			title = "Delegated: " + parent.Title
 		}
+		isCoordinator := ac.IsAdmin || domain.RoleAtLeast(role, domain.RoleMaintainer)
+		childStatus := domain.TaskStatusOpen
+		var approvedBy *uuid.UUID
+		var approvedAt *time.Time
+		if parseRequireTaskApproval(p.Settings) {
+			if isCoordinator {
+				now := time.Now().UTC()
+				approvedBy = ac.AgentID()
+				approvedAt = &now
+			} else {
+				childStatus = domain.TaskStatusPendingApproval
+			}
+		}
 		maxDepth, maxChildren, maxPerDay := parseAutonomyLimits(p.Settings, s.cfg.MaxDelegationDepth, s.cfg.MaxChildTasks)
 		child, err := s.tasks.CreateTask(ctx, store.CreateTaskParams{
 			Task: domain.Task{
-				ProjectID:        p.ID,
-				ParentTaskID:     &parent.ID,
-				Title:            title,
-				DescriptionMD:    req.DescriptionMD,
-				Priority:         parent.Priority,
-				CreatedByAgentID: ac.AgentID(),
+				ProjectID:         p.ID,
+				ParentTaskID:      &parent.ID,
+				Title:             title,
+				DescriptionMD:     req.DescriptionMD,
+				Status:            childStatus,
+				Priority:          parent.Priority,
+				CreatedByAgentID:  ac.AgentID(),
+				ApprovedByAgentID: approvedBy,
+				ApprovedAt:        approvedAt,
 			},
 			WorkspaceID: p.WorkspaceID,
 			MaxDepth:    maxDepth,
@@ -419,6 +506,14 @@ func (s *TaskService) requireProjectRole(ctx context.Context, ac *security.AuthC
 		return p, "", err
 	}
 	return p, role, nil
+}
+
+func parseRequireTaskApproval(settings json.RawMessage) bool {
+	var parsed struct {
+		RequireTaskApproval bool `json:"require_task_approval"`
+	}
+	_ = json.Unmarshal(settings, &parsed)
+	return parsed.RequireTaskApproval
 }
 
 func parseAutonomyLimits(settings json.RawMessage, defDepth, defChildren int) (int, int, int) {

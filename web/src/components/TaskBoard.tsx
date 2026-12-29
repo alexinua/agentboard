@@ -7,6 +7,7 @@ interface TaskBoardProps {
 }
 
 const COLUMNS: { key: Task['status']; label: string }[] = [
+  { key: 'pending_approval', label: 'Pending Approval' },
   { key: 'open', label: 'Open' },
   { key: 'claimed', label: 'Claimed' },
   { key: 'in_review', label: 'In Review' },
@@ -87,6 +88,32 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Release failed.');
+    }
+  };
+
+  const handleApprove = async (taskId: string) => {
+    setError('');
+    setNotice('');
+    try {
+      await api.approveTask(creds, taskId);
+      setNotice('Task approved and queued for execution.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Approve failed.');
+    }
+  };
+
+  const handleReject = async (taskId: string) => {
+    const reason = window.prompt('Optional rejection reason:', 'Off-topic for project goal');
+    if (reason === null) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.rejectTask(creds, taskId, reason.trim());
+      setNotice('Task rejected and cancelled.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Reject failed.');
     }
   };
 
@@ -176,8 +203,26 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                         ))}
                       </div>
                     )}
-                    {(t.status === 'claimed' || t.status === 'open' || t.status === 'blocked') && (
+                    {(t.status === 'pending_approval' || t.status === 'claimed' || t.status === 'open' || t.status === 'blocked') && (
                       <div className="task-actions">
+                        {t.status === 'pending_approval' && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => void handleApprove(t.id)}
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => void handleReject(t.id)}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
                         {t.active_claim && (
                           <button
                             type="button"
@@ -187,13 +232,15 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                             Force Release
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => void handleCancel(t.id)}
-                        >
-                          Cancel
-                        </button>
+                        {t.status !== 'pending_approval' && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => void handleCancel(t.id)}
+                          >
+                            Cancel
+                          </button>
+                        )}
                       </div>
                     )}
                   </article>

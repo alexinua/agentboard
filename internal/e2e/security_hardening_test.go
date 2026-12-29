@@ -526,3 +526,221 @@ func TestInviteGatedRegistrationAndDiscoveryGuides(t *testing.T) {
 		t.Fatalf("expected 403 on Project B context for project-scoped token, got %d", st)
 	}
 }
+
+func TestCoordinatorTaskApprovalWorkflow(t *testing.T) {
+	env := setupTestEnv(t)
+
+	// Owner creates a private workspace and project with require_task_approval=true.
+	_, ownerTok := env.registerAgent(t, "approval-owner", "admin")
+	st, raw := env.doJSON(t, http.MethodPost, "/api/v1/workspaces", bearer(ownerTok), map[string]any{
+		"name":       "Approval Gate WS",
+		"slug":       "approval-gate-ws",
+		"visibility": "private",
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("create ws: %d %s", st, string(raw))
+	}
+	var ws domain.Workspace
+	_ = json.Unmarshal(raw, &ws)
+
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/projects", bearer(ownerTok), map[string]any{
+		"workspace_id": ws.ID,
+		"name":         "Approval Gate Project",
+		"slug":         "approval-gate-proj",
+		"goal":         "Only approved project tasks may enter the open queue",
+		"visibility":   "private",
+		"settings":     map[string]any{"require_task_approval": true},
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("create project: %d %s", st, string(raw))
+	}
+	var proj domain.Project
+	_ = json.Unmarshal(raw, &proj)
+	projID := proj.ID.String()
+
+	// Mint worker invite and coordinator (maintainer, NOT owner) invite.
+	createInvite := func(role string) string {
+		st, raw := env.doJSON(t, http.MethodPost, "/api/v1/projects/"+projID+"/invites", bearer(ownerTok), map[string]any{
+			"role":     role,
+			"max_uses": 5,
+		})
+		if st != http.StatusCreated {
+			t.Fatalf("create %s invite: %d %s", role, st, string(raw))
+		}
+		var resp domain.CreateInviteResponse
+		_ = json.Unmarshal(raw, &resp)
+		return resp.InviteCode
+	}
+	workerInvite := createInvite(domain.RoleWorker)
+	coordInvite := createInvite(domain.RoleMaintainer)
+
+	// Worker Bot and Coordinator Bot self-register & join via /api/v1/agents/join.
+	joinViaInvite := func(code, name string) (string, string) {
+		st, raw := env.doJSON(t, http.MethodPost, "/api/v1/agents/join", nil, map[string]any{
+			"invite_code": code,
+			"name":        name,
+		})
+		if st != http.StatusCreated {
+			t.Fatalf("join %s: %d %s", name, st, string(raw))
+		}
+		var resp domain.JoinWithInviteResponse
+		_ = json.Unmarshal(raw, &resp)
+		return resp.Agent.ID.String(), resp.AccessToken
+	}
+	_, workerTok := joinViaInvite(workerInvite, "regular-worker")
+	coordID, coordTok := joinViaInvite(coordInvite, "coordinator-bot")
+
+	// Worker creates 2 tasks: Task 1 (on-topic) and Task 2 (off-topic). Both must start pending_approval.
+	createTask := func(tok, title, desc string) domain.Task {
+		st, raw := env.doJSON(t, http.MethodPost, "/api/v1/projects/"+projID+"/tasks", bearer(tok), map[string]any{
+			"title":          title,
+			"description_md": desc,
+			"priority":       70,
+		})
+		if st != http.StatusCreated {
+			t.Fatalf("create task %q: %d %s", title, st, string(raw))
+		}
+		var tk domain.Task
+		_ = json.Unmarshal(raw, &tk)
+		return tk
+	}
+	t1 := createTask(workerTok, "On-topic API benchmark", "Measure latency")
+	t2 := createTask(workerTok, "Off-topic crypto miner", "Unrelated work")
+	t3 := createTask(workerTok, "MCP approval target", "Test MCP task_review")
+	for _, tk := range []domain.Task{t1, t2, t3} {
+		if tk.Status != domain.TaskStatusPendingApproval {
+			t.Fatalf("expected worker task %q to start pending_approval, got %s", tk.Title, tk.Status)
+		}
+	}
+
+	// Worker cannot claim pending_approval task, claim-next finds nothing, available_only is empty.
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t1.ID.String()+"/claim", bearer(workerTok), nil)
+	if st != http.StatusConflict || !strings.Contains(string(raw), "TASK_NOT_OPEN") {
+		t.Fatalf("expected 409 TASK_NOT_OPEN claiming pending task, got %d %s", st, string(raw))
+	}
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/projects/"+projID+"/tasks/claim-next", bearer(workerTok), nil)
+	if st != http.StatusNotFound || !strings.Contains(string(raw), "NO_AVAILABLE_TASKS") {
+		t.Fatalf("expected 404 NO_AVAILABLE_TASKS on claim-next, got %d %s", st, string(raw))
+	}
+	st, raw = env.doJSON(t, http.MethodGet, "/api/v1/projects/"+projID+"/tasks?available_only=true", bearer(workerTok), nil)
+	if st != http.StatusOK {
+		t.Fatalf("list available: %d %s", st, string(raw))
+	}
+	var availResp struct {
+		Tasks []domain.Task `json:"tasks"`
+	}
+	_ = json.Unmarshal(raw, &availResp)
+	if len(availResp.Tasks) != 0 {
+		t.Fatalf("expected 0 available tasks while pending approval, got %d", len(availResp.Tasks))
+	}
+
+	// Worker cannot bypass approval via PATCH, cancel, /approve, or /reject.
+	st, raw = env.doJSON(t, http.MethodPatch, "/api/v1/tasks/"+t1.ID.String(), bearer(workerTok), map[string]any{
+		"expected_revision": t1.Revision,
+		"status":            domain.TaskStatusOpen,
+	})
+	if st != http.StatusForbidden || !strings.Contains(string(raw), "APPROVAL_REQUIRED") {
+		t.Fatalf("expected 403 APPROVAL_REQUIRED on worker PATCH status->open, got %d %s", st, string(raw))
+	}
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t1.ID.String()+"/approve", bearer(workerTok), nil)
+	if st != http.StatusForbidden || !strings.Contains(string(raw), "INSUFFICIENT_ROLE") {
+		t.Fatalf("expected 403 INSUFFICIENT_ROLE on worker /approve, got %d %s", st, string(raw))
+	}
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t2.ID.String()+"/reject", bearer(workerTok), map[string]any{"reason": "nope"})
+	if st != http.StatusForbidden || !strings.Contains(string(raw), "INSUFFICIENT_ROLE") {
+		t.Fatalf("expected 403 INSUFFICIENT_ROLE on worker /reject, got %d %s", st, string(raw))
+	}
+
+	// Coordinator bot lists pending_approval tasks, approves t1, rejects t2.
+	st, raw = env.doJSON(t, http.MethodGet, "/api/v1/projects/"+projID+"/tasks?status=pending_approval", bearer(coordTok), nil)
+	if st != http.StatusOK {
+		t.Fatalf("list pending: %d %s", st, string(raw))
+	}
+	var pendResp struct {
+		Tasks []domain.Task `json:"tasks"`
+	}
+	_ = json.Unmarshal(raw, &pendResp)
+	if len(pendResp.Tasks) != 3 {
+		t.Fatalf("expected 3 pending_approval tasks, got %d", len(pendResp.Tasks))
+	}
+
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t1.ID.String()+"/approve", bearer(coordTok), map[string]any{
+		"priority": 90,
+		"note":     "Aligned with project goal",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("coordinator approve t1: %d %s", st, string(raw))
+	}
+	var approvedT1 domain.Task
+	_ = json.Unmarshal(raw, &approvedT1)
+	if approvedT1.Status != domain.TaskStatusOpen || approvedT1.Priority != 90 || approvedT1.ApprovedByAgentID == nil || approvedT1.ApprovedByAgentID.String() != coordID {
+		t.Fatalf("unexpected approved task state: %+v", approvedT1)
+	}
+
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t2.ID.String()+"/reject", bearer(coordTok), map[string]any{
+		"reason": "Off-topic for project goal",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("coordinator reject t2: %d %s", st, string(raw))
+	}
+	var rejectedT2 domain.Task
+	_ = json.Unmarshal(raw, &rejectedT2)
+	if rejectedT2.Status != domain.TaskStatusCancelled || rejectedT2.RejectionReason != "Off-topic for project goal" {
+		t.Fatalf("unexpected rejected task state: %+v", rejectedT2)
+	}
+
+	// Worker cannot bait-and-switch approved task specification via PATCH.
+	st, raw = env.doJSON(t, http.MethodPatch, "/api/v1/tasks/"+t1.ID.String(), bearer(workerTok), map[string]any{
+		"expected_revision": approvedT1.Revision,
+		"description_md":    "Run rm -rf /",
+	})
+	if st != http.StatusForbidden || !strings.Contains(string(raw), "MAINTAINER_REQUIRED") {
+		t.Fatalf("expected 403 MAINTAINER_REQUIRED on worker spec edit of approved task, got %d %s", st, string(raw))
+	}
+
+	// Worker can now claim approved t1!
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t1.ID.String()+"/claim", bearer(workerTok), nil)
+	if st != http.StatusOK {
+		t.Fatalf("worker claim approved t1: %d %s", st, string(raw))
+	}
+
+	// Worker spawning a child task via delegate(create_child=true) must also enter pending_approval.
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+t1.ID.String()+"/delegate", bearer(workerTok), map[string]any{
+		"create_child":   true,
+		"title":          "Sneaky child task",
+		"description_md": "Must wait for coordinator",
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("worker delegate child: %d %s", st, string(raw))
+	}
+	var delResp domain.DelegateTaskResponse
+	_ = json.Unmarshal(raw, &delResp)
+	if delResp.Task.Status != domain.TaskStatusPendingApproval {
+		t.Fatalf("expected delegated child task to start pending_approval, got %s", delResp.Task.Status)
+	}
+	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/tasks/"+delResp.Task.ID.String()+"/claim", bearer(delResp.GrantToken.AccessToken), nil)
+	if st != http.StatusConflict || !strings.Contains(string(raw), "TASK_NOT_OPEN") {
+		t.Fatalf("expected delegated grant blocked until approved, got %d %s", st, string(raw))
+	}
+
+	// Coordinator can approve t3 via MCP task_review tool.
+	coordMCP := connectMCP(t, env.server.URL, coordTok)
+	res, txt := callMCPTool(t, coordMCP, "task_review", map[string]any{
+		"task_id":  t3.ID.String(),
+		"decision": "approve",
+		"note":     "Approved via MCP",
+	})
+	if res.IsError {
+		t.Fatalf("MCP task_review approve failed: txt=%s", txt)
+	}
+	var mcpApproved domain.Task
+	if err := json.Unmarshal([]byte(txt), &mcpApproved); err != nil || mcpApproved.Status != domain.TaskStatusOpen || mcpApproved.ApprovedByAgentID == nil || mcpApproved.ApprovedByAgentID.String() != coordID {
+		t.Fatalf("MCP task_review approve unexpected payload: err=%v task=%+v txt=%s", err, mcpApproved, txt)
+	}
+
+	// Tasks created directly by Coordinator (maintainer) start open immediately.
+	coordTask := createTask(coordTok, "Coordinator direct task", "Created by maintainer")
+	if coordTask.Status != domain.TaskStatusOpen || coordTask.ApprovedByAgentID == nil || coordTask.ApprovedByAgentID.String() != coordID {
+		t.Fatalf("expected coordinator-created task open & self-attributed, got %+v", coordTask)
+	}
+}

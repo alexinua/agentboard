@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	TaskStatusOpen      = "open"
-	TaskStatusClaimed   = "claimed"
-	TaskStatusInReview  = "in_review"
-	TaskStatusDone      = "done"
-	TaskStatusBlocked   = "blocked"
-	TaskStatusCancelled = "cancelled"
+	TaskStatusPendingApproval = "pending_approval"
+	TaskStatusOpen            = "open"
+	TaskStatusClaimed         = "claimed"
+	TaskStatusInReview        = "in_review"
+	TaskStatusDone            = "done"
+	TaskStatusBlocked         = "blocked"
+	TaskStatusCancelled       = "cancelled"
 
 	ClaimStatusActive    = "active"
 	ClaimStatusReleased  = "released"
@@ -40,6 +41,9 @@ type Task struct {
 	ActiveClaim          *TaskClaim      `json:"active_claim,omitempty"`
 	Revision             int             `json:"revision"`
 	CreatedByAgentID     *uuid.UUID      `json:"created_by_agent_id,omitempty"`
+	ApprovedByAgentID    *uuid.UUID      `json:"approved_by_agent_id,omitempty"`
+	ApprovedAt           *time.Time      `json:"approved_at,omitempty"`
+	RejectionReason      string          `json:"rejection_reason,omitempty"`
 	CreatedAt            time.Time       `json:"created_at"`
 	UpdatedAt            time.Time       `json:"updated_at"`
 }
@@ -121,4 +125,13 @@ type DelegateTaskRequest struct {
 type DelegateTaskResponse struct {
 	Task       Task              `json:"task"`
 	GrantToken MintTokenResponse `json:"grant_token"`
+}
+
+type ApproveTaskRequest struct {
+	Priority *int   `json:"priority,omitempty"`
+	Note     string `json:"note,omitempty"`
+}
+
+type RejectTaskRequest struct {
+	Reason string `json:"reason,omitempty"`
 }
