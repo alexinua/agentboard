@@ -69,10 +69,10 @@ func doCookieJSON(t *testing.T, env *testEnv, method, path string, cookie *http.
 func TestOrgTeamsInvitesBillingAndSeatLimits(t *testing.T) {
 	env := setupTestEnv(t)
 
-	// 1. Public plans endpoint returns 4 EUR plans.
+	// 1. Public plans endpoint returns 4 EUR plans with updated agent limits.
 	st, raw := env.doJSON(t, http.MethodGet, "/api/v1/billing/plans", nil, nil)
-	if st != http.StatusOK || !strings.Contains(string(raw), `"EUR"`) || !strings.Contains(string(raw), `"pro"`) {
-		t.Fatalf("expected EUR plans, got %d %s", st, string(raw))
+	if st != http.StatusOK || !strings.Contains(string(raw), `"EUR"`) || !strings.Contains(string(raw), `"max_agents":100`) {
+		t.Fatalf("expected EUR plans with free max_agents=100, got %d %s", st, string(raw))
 	}
 
 	// 2. Register owner + two teammates.
@@ -116,12 +116,12 @@ func TestOrgTeamsInvitesBillingAndSeatLimits(t *testing.T) {
 		t.Fatalf("expected 402 PLAN_LIMIT_EXCEEDED for 3rd seat on free plan, got %d %s", st, string(raw))
 	}
 
-	// 5. Admin upgrades workspace to Pro (€9/mo, 3 seats).
+	// 5. Admin upgrades workspace to Pro (€19/mo, 5 seats, 300 agents).
 	adminH := map[string]string{"X-Admin-Key": testAdminKey}
 	st, raw = env.doJSON(t, http.MethodPost, "/api/v1/admin/workspaces/"+wsID+"/plan", adminH, map[string]any{
 		"plan_code": "pro",
 	})
-	if st != http.StatusOK || !strings.Contains(string(raw), `"plan_code":"pro"`) || !strings.Contains(string(raw), `"price_monthly_cents":900`) {
+	if st != http.StatusOK || !strings.Contains(string(raw), `"plan_code":"pro"`) || !strings.Contains(string(raw), `"price_monthly_cents":1900`) || !strings.Contains(string(raw), `"max_agents":300`) {
 		t.Fatalf("admin upgrade failed: %d %s", st, string(raw))
 	}
 
