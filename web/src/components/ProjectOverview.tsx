@@ -6,6 +6,7 @@ import {
   type ProjectContext,
   type SessionCreds,
 } from '../api/client';
+import { GitSettingsCard } from './GitSettingsCard';
 
 interface ProjectOverviewProps {
   creds: SessionCreds;
@@ -414,6 +415,11 @@ export function ProjectOverview({
           </div>
         </div>
       )}
+      <GitSettingsCard
+        creds={creds}
+        projectId={projectId}
+        canEdit={role === 'owner' || role === 'maintainer' || Boolean(creds.adminKey)}
+      />
     </div>
   );
 }

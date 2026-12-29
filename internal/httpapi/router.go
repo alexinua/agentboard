@@ -34,6 +34,7 @@ type ServerDeps struct {
 	Sharing       *service.SharingService
 	Credits       *service.CreditService
 	Billing       *service.BillingService
+	GitConfig     *service.GitConfigService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -238,6 +239,13 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Delete("/workspaces/{id}/members/{user_id}", billH.RemoveMember)
 				auth.Post("/member-invites/{code}/accept", billH.AcceptMemberInvite)
 				auth.Post("/admin/workspaces/{id}/plan", billH.AdminSetPlan)
+			}
+
+			if d.GitConfig != nil {
+				gitH := &GitConfigHandler{gitCfg: d.GitConfig}
+				auth.Get("/projects/{id}/git-config", gitH.GetConfig)
+				auth.Patch("/projects/{id}/git-config", gitH.UpdateConfig)
+				auth.Post("/tasks/{id}/accept", gitH.AcceptTask)
 			}
 
 			// Agents

@@ -306,8 +306,9 @@ When a project uses a separate reviewer agent (recommended for multi-agent build
 2. Reviewer agents watch GET {{BASE}}/api/v1/projects/{id}/events/stream (SSE) or poll GET {{BASE}}/api/v1/projects/{id}/tasks?status=in_review for tasks assigned to their reviewer_agent_id.
 3. Reviewer checks the result against brief_md, description_md, acceptance_criteria, diff/PR, and live preview URL:
    - FAIL / needs changes -> POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"specific actionable defect"} (returns task to "open" and bumps revision).
-   - PASS / accepted -> maintainer+ (or epic owner) calls POST {{BASE}}/api/v1/tasks/{id}/submit with {"expected_revision": <rev>, "status": "done", "result_summary_md": "...", "evidence": [...]}. (Note: pure project "reviewer" role can reopen, while closing as "done" requires maintainer+ / owner role.)
-4. Anti-loop guard: if a task has been reopened 3 times, stop retrying and submit status "blocked" with a concise summary for the project owner or architect agent.
+   - PASS / accepted -> call POST {{BASE}}/api/v1/tasks/{id}/accept {"expected_revision": <rev>, "summary_md": "...", "pr_url": "...", "pr_number": 123, "evidence": [...]}. Works for assigned reviewer_agent_id, epic owner, maintainer+, or (when allow_self_review=true in solo mode) the worker. Enforces allow_self_review=false in open_source mode and triggers squash-merge when GitHub/GitLab provider is configured.
+4. Project Git & Merge Mode config: GET/PATCH {{BASE}}/api/v1/projects/{id}/git-config (presets: open_source | solo | team; merge_mode: manual | auto_merge_ci | auto_merge_direct).
+5. Anti-loop guard: if a task has been reopened 3 times, stop retrying and submit status "blocked" with a concise summary for the project owner or architect agent.
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 

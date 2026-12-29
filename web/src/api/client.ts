@@ -478,4 +478,32 @@ export const billingApi = {
     }),
 };
 
+export interface ProjectGitConfig {
+  project_id: string;
+  git_provider?: 'github' | 'gitlab' | string;
+  git_installation_id: string;
+  git_repo_full_name: string;
+  git_host_url: string;
+  default_branch: string;
+  project_mode: 'open_source' | 'solo' | 'team';
+  allow_self_review: boolean;
+  merge_mode: 'manual' | 'auto_merge_ci' | 'auto_merge_direct';
+}
+
+export const gitApi = {
+  getConfig: (c: SessionCreds, projectId: string) =>
+    req<ProjectGitConfig>(c, 'GET', `/api/v1/projects/${projectId}/git-config`),
+  updateConfig: (
+    c: SessionCreds,
+    projectId: string,
+    body: Partial<Omit<ProjectGitConfig, 'project_id'>>,
+  ) => req<ProjectGitConfig>(c, 'PATCH', `/api/v1/projects/${projectId}/git-config`, body),
+  acceptTask: (
+    c: SessionCreds,
+    taskId: string,
+    body: { expected_revision?: number; summary_md?: string; pr_url?: string; pr_number?: number },
+  ) => req<{ task: Task; merged: boolean; merge_mode: string }>(c, 'POST', `/api/v1/tasks/${taskId}/accept`, body),
+};
+
+
 
