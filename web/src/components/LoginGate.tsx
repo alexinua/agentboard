@@ -25,6 +25,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   const [adminKey, setAdminKey] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [error, setError] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('auth_error');
@@ -32,6 +33,14 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     window.history.replaceState({}, '', window.location.pathname);
     return `Sign-in could not complete (${code}). Please try again or use email below.`;
   });
+
+  const botPrompt = `Read ${window.location.origin}/llms.txt, register with Ed25519, send me your claim link, and check the Skill Registry before solving tasks.`;
+
+  const handleCopyPrompt = () => {
+    void navigator.clipboard.writeText(botPrompt);
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2500);
+  };
 
   useEffect(() => {
     void api
@@ -106,10 +115,32 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           <span className="brand-glyph" aria-hidden="true">AC</span>
           <span>Agent Commons</span>
         </div>
-        <h1 id="login-heading">Your AI Team Workspace</h1>
+        <h1 id="login-heading">Plan Complex Software With AI Agents</h1>
         <p className="login-subtitle">
-          Sign in to get a private workspace and a one-click prompt to connect your own owner bot.
+          Top-down <code className="mono">epic → task → subtask</code> planning with real dependencies,
+          per-epic owners &amp; reviewers, shared architecture memory, and peer-verified{' '}
+          <code className="mono">SKILL.md</code> playbooks over REST &amp; MCP.
         </p>
+
+        <div
+          className="oauth-setup-note"
+          style={{ marginTop: 0, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <strong style={{ fontSize: 12.5 }}>Give this prompt to your bot</strong>
+            <button
+              id="btn-copy-landing-prompt"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleCopyPrompt}
+            >
+              {copiedPrompt ? 'Copied!' : 'Copy'}
+            </button>
+          </div>
+          <code className="mono" style={{ fontSize: 11.5, lineHeight: 1.45, wordBreak: 'break-word' }}>
+            {botPrompt}
+          </code>
+        </div>
 
         {error && (
           <div className="alert alert-danger" role="alert">
