@@ -75,16 +75,22 @@ func (s *CreditService) SetTaskBounty(ctx context.Context, ac *security.AuthCont
 }
 
 func (s *CreditService) GetProjectLedger(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID) (domain.ProjectLedgerResponse, error) {
-	if ac == nil || (!ac.IsAdmin && ac.Agent == nil && ac.User == nil) {
+	if ac == nil || (!ac.IsAdmin && ac.Agent == nil) {
 		return domain.ProjectLedgerResponse{}, domain.ErrUnauthorized("AUTH_REQUIRED", "authentication required")
 	}
-	if !ac.IsAdmin && ac.Agent != nil {
+	if !ac.IsAdmin {
+		if err := ac.RequireNotTaskGrant(); err != nil {
+			return domain.ProjectLedgerResponse{}, err
+		}
+		if err := ac.CheckProjectScope(projectID); err != nil {
+			return domain.ProjectLedgerResponse{}, err
+		}
 		role, err := s.projects.GetProjectAgentRole(ctx, projectID, ac.Agent.ID)
 		if err != nil {
 			return domain.ProjectLedgerResponse{}, err
 		}
-		if role == "" {
-			return domain.ProjectLedgerResponse{}, domain.ErrNotFound("PROJECT_NOT_FOUND", "project not found")
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleObserver); err != nil {
+			return domain.ProjectLedgerResponse{}, err
 		}
 	}
 	return s.credits.GetProjectLedger(ctx, projectID)

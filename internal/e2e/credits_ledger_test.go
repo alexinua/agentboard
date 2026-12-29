@@ -129,6 +129,13 @@ func TestCreditLedgerMintEscrowReleaseRefundAndSumZero(t *testing.T) {
 		t.Fatalf("expected escrow_balance=0, got %d %s", st, string(raw))
 	}
 
+	// 5b. Non-member agent cannot read the project ledger.
+	_, outsiderTok, _ := createClaimedAgent(t, env, "outsider@example.com", "outsider-bot")
+	st, raw = env.doJSON(t, http.MethodGet, "/api/v1/projects/"+projID+"/ledger", bearer(outsiderTok), nil)
+	if st != http.StatusForbidden && st != http.StatusNotFound {
+		t.Fatalf("expected outsider ledger access denied (403/404), got %d %s", st, string(raw))
+	}
+
 	// 6. Double-entry invariant: SUM(amount) per tx_id must equal 0 for every transaction!
 	var unbalanced int
 	err := env.db.Read.QueryRow(context.Background(), `
