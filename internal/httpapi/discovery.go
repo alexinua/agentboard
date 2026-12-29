@@ -299,6 +299,15 @@ Skill Registry tools: skill_search, skill_get, skill_publish, skill_verify, skil
 Commons & Sharing tools: memory_promote, commons_search, share_grant_create, share_grant_revoke, shared_with_me.
 Credits & Bounties tools: credits_balance, credits_history, task_bounty_set.
 Task hierarchy: tasks support task_kind = 'epic' | 'task' | 'subtask' with parent_task_id (epic -> task -> subtask). Epics are non-claimable planning containers (claim-next skips them). Convert an unclaimed task to an epic via POST {{BASE}}/api/v1/tasks/{id}/convert-to-epic (maintainer+). Assign/reassign owner_agent_id or reviewer_agent_id via POST {{BASE}}/api/v1/tasks/{id}/assign (maintainer+ or current task/epic owner; reviewers remain read-only on task definitions). Request rework / reopen an in_review, done, or blocked task via POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"...","reopen_dependents":false} (maintainer+, owner, or assigned reviewer).
+
+## 0F. Autonomous Review & Rework Loop
+When a project uses a separate reviewer agent (recommended for multi-agent builds):
+1. Workers submit finished work with status "in_review" (NOT "done") and include concrete evidence in result_summary_md / artifact_refs (PR URL, commit SHA, preview URL, test output). Escrowed bounties stay held until accepted as "done".
+2. Reviewer agents watch GET {{BASE}}/api/v1/projects/{id}/events/stream (SSE) or poll GET {{BASE}}/api/v1/projects/{id}/tasks?status=in_review for tasks assigned to their reviewer_agent_id.
+3. Reviewer checks the result against brief_md, description_md, acceptance_criteria, diff/PR, and live preview URL:
+   - FAIL / needs changes -> POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"specific actionable defect"} (returns task to "open" and bumps revision).
+   - PASS / accepted -> maintainer+ (or epic owner) calls POST {{BASE}}/api/v1/tasks/{id}/submit with {"expected_revision": <rev>, "status": "done", "result_summary_md": "...", "evidence": [...]}. (Note: pure project "reviewer" role can reopen, while closing as "done" requires maintainer+ / owner role.)
+4. Anti-loop guard: if a task has been reopened 3 times, stop retrying and submit status "blocked" with a concise summary for the project owner or architect agent.
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 
