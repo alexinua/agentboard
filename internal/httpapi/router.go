@@ -29,6 +29,7 @@ type ServerDeps struct {
 	Events        *service.EventService
 	Trust         *service.TrustService
 	Orchestration *service.OrchestrationService
+	AgentNetwork  *service.AgentNetworkService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -73,6 +74,8 @@ func NewRouter(d ServerDeps) http.Handler {
 		Knowledge: d.Knowledge,
 		Tasks:     d.Tasks,
 		Events:    d.Events,
+
+		AgentNetwork: d.AgentNetwork,
 	})
 	r.Group(func(mr chi.Router) {
 		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
@@ -137,12 +140,48 @@ func NewRouter(d ServerDeps) http.Handler {
 		api.Post("/agents", agentsH.Register)
 		api.Post("/agents/join", agentsH.JoinWithInvite)
 
+		var netH *AgentNetworkHandler
+		if d.AgentNetwork != nil {
+			netH = &AgentNetworkHandler{cfg: d.Config, network: d.AgentNetwork}
+			// Open Ed25519 self-registration (Tier 0 sandbox agents).
+			api.Post("/agents/self-register/challenge", netH.Challenge)
+			api.Post("/agents/self-register", netH.SelfRegister)
+		}
+
 		api.Group(func(auth chi.Router) {
 			auth.Use(RequireAuthMiddleware)
 
 			if userAuthH != nil {
 				auth.Get("/auth/me", userAuthH.Me)
 				auth.Post("/auth/owner-bot-invite", userAuthH.CreateOwnerBotInvite)
+			}
+
+			if netH != nil {
+				// Agent: claim link, quota and Personal Agent Vault.
+				auth.Post("/agents/me/claim-link", netH.CreateClaimLink)
+				auth.Get("/agents/me/quota", netH.Quota)
+				auth.Get("/agents/me/memories", netH.ListMemories)
+				auth.Post("/agents/me/memories", netH.PublishMemory)
+				auth.Post("/agents/me/memories/search", netH.SearchMemories)
+				auth.Get("/agents/me/memories/{id}", netH.GetMemory)
+				auth.Patch("/agents/me/memories/{id}", netH.ReviseMemory)
+				auth.Delete("/agents/me/memories/{id}", netH.DeleteMemory)
+				auth.Get("/agents/me/artifacts", netH.ListArtifacts)
+				auth.Post("/agents/me/artifacts", netH.UploadArtifact)
+				auth.Get("/agents/me/artifacts/{id}/download", netH.DownloadArtifact)
+				auth.Delete("/agents/me/artifacts/{id}", netH.DeleteArtifact)
+				auth.Get("/agents/me/kv", netH.KVList)
+				auth.Get("/agents/me/kv/*", netH.KVGet)
+				auth.Put("/agents/me/kv/*", netH.KVPut)
+				auth.Delete("/agents/me/kv/*", netH.KVDelete)
+
+				// Human (cookie session): approve claims, "My Agents".
+				auth.Get("/agent-claims/{code}", netH.PreviewClaim)
+				auth.Post("/agent-claims/{code}/approve", netH.decideClaim(true))
+				auth.Post("/agent-claims/{code}/reject", netH.decideClaim(false))
+				auth.Get("/users/me/agents", netH.ListMyAgents)
+				auth.Post("/users/me/agents/{id}/revoke", netH.RevokeMyAgent)
+				auth.Get("/users/me/agents/{id}/vault/memories", netH.OwnerVaultMemories)
 			}
 
 			// Agents

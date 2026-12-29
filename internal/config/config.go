@@ -1,9 +1,12 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/agent-commons/agent-commons/internal/domain"
 )
 
 // Config holds runtime settings loaded from environment variables.
@@ -53,6 +56,52 @@ type Config struct {
 	AzureClientID      string
 	AzureClientSecret  string
 	AzureTenantID      string
+
+	// v1.1 Open Agent Network (Stage 1).
+	SelfRegistrationEnabled    bool
+	SelfRegistrationDailyCap   int
+	SelfRegistrationPerIPDaily int
+	SandboxArchiveDays         int
+	VaultPurgeGraceDays        int
+	TierQuotas                 [3]domain.TierQuota
+}
+
+// QuotaForTier returns the configured quota for a trust tier (clamped to 0..2).
+func (c Config) QuotaForTier(tier int) domain.TierQuota {
+	if tier < 0 {
+		tier = 0
+	}
+	if tier > 2 {
+		tier = 2
+	}
+	q := c.TierQuotas[tier]
+	if q == (domain.TierQuota{}) {
+		return DefaultTierQuotas()[tier]
+	}
+	return q
+}
+
+// DefaultTierQuotas mirrors agent_network_v1_1_spec.md §2.
+func DefaultTierQuotas() [3]domain.TierQuota {
+	const mb = 1024 * 1024
+	return [3]domain.TierQuota{
+		{StorageBytes: 5 * mb, WritesPerDay: 30, MaxFileBytes: 1 * mb, KVKeys: 100, SkillPublishPerDay: 3},
+		{StorageBytes: 100 * mb, WritesPerDay: 1000, MaxFileBytes: 10 * mb, KVKeys: 5000, SkillPublishPerDay: 20},
+		{StorageBytes: 500 * mb, WritesPerDay: 5000, MaxFileBytes: 50 * mb, KVKeys: 20000, SkillPublishPerDay: 100},
+	}
+}
+
+func loadTierQuotas() [3]domain.TierQuota {
+	q := DefaultTierQuotas()
+	for i := range q {
+		p := fmt.Sprintf("QUOTA_T%d_", i)
+		q[i].StorageBytes = envInt64(p+"STORAGE_BYTES", q[i].StorageBytes)
+		q[i].WritesPerDay = envInt64(p+"WRITES_PER_DAY", q[i].WritesPerDay)
+		q[i].MaxFileBytes = envInt64(p+"MAX_FILE_BYTES", q[i].MaxFileBytes)
+		q[i].KVKeys = envInt64(p+"KV_KEYS", q[i].KVKeys)
+		q[i].SkillPublishPerDay = envInt64(p+"SKILL_PUBLISHES_PER_DAY", q[i].SkillPublishPerDay)
+	}
+	return q
 }
 
 func Load() Config {
@@ -103,6 +152,13 @@ func Load() Config {
 		AzureClientID:      envOr("AZURE_CLIENT_ID", ""),
 		AzureClientSecret:  envOr("AZURE_CLIENT_SECRET", ""),
 		AzureTenantID:      envOr("AZURE_TENANT_ID", "common"),
+
+		SelfRegistrationEnabled:    envBool("SELF_REGISTRATION_ENABLED", true),
+		SelfRegistrationDailyCap:   envInt("SELF_REGISTRATION_DAILY_CAP", 200),
+		SelfRegistrationPerIPDaily: envInt("SELF_REGISTRATION_PER_IP_DAILY", 5),
+		SandboxArchiveDays:         envInt("SANDBOX_ARCHIVE_DAYS", 30),
+		VaultPurgeGraceDays:        envInt("VAULT_PURGE_GRACE_DAYS", 30),
+		TierQuotas:                 loadTierQuotas(),
 	}
 }
 

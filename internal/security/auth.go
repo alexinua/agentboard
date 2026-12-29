@@ -100,6 +100,25 @@ func (a *AuthContext) RequirePermission(perm string) error {
 	return domain.ErrForbidden("INSUFFICIENT_PERMISSION", "token lacks required permission: "+perm)
 }
 
+// RequireTier enforces the v1.1 trust-tier ladder for agent callers. Admin keys and
+// signed-in humans (cookie sessions) are never tier-limited.
+func (a *AuthContext) RequireTier(minTier int, action string) error {
+	if a == nil {
+		return domain.ErrUnauthorized("UNAUTHORIZED", "authentication required")
+	}
+	if a.IsAdmin || a.FromCookie {
+		return nil
+	}
+	if a.Agent == nil {
+		return domain.ErrUnauthorized("UNAUTHORIZED", "authentication required")
+	}
+	if a.Agent.TrustTier < minTier {
+		return domain.ErrTierTooLow(action + " requires trust tier " + domain.TrustTierName(minTier) +
+			"; ask your human to approve your claim_url (POST /api/v1/agents/me/claim-link)")
+	}
+	return nil
+}
+
 // CheckProjectScope verifies token scope boundaries for a given projectID.
 // For personal tokens, membership checks still happen in the service/store layer.
 func (a *AuthContext) CheckProjectScope(projectID uuid.UUID) error {

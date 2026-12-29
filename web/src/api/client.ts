@@ -1,16 +1,19 @@
 import type { components } from './schema';
 
 export type Agent = components['schemas']['Agent'];
+export type AgentClaimPreview = components['schemas']['AgentClaimPreview'];
 export type AgentEvent = components['schemas']['AgentEvent'];
 export type Artifact = components['schemas']['Artifact'];
 export type AuthMeResponse = components['schemas']['AuthMeResponse'];
 export type AuthProvidersResponse = components['schemas']['AuthProvidersResponse'];
 export type CapabilityReputation = components['schemas']['CapabilityReputation'];
+export type ClaimDecisionResponse = components['schemas']['ClaimDecisionResponse'];
 export type Contribution = components['schemas']['Contribution'];
 export type CoordinateProjectResponse = components['schemas']['CoordinateProjectResponse'];
 export type CreateInviteResponse = components['schemas']['CreateInviteResponse'];
 export type ErrorEnvelope = components['schemas']['ErrorEnvelope'];
 export type MemoryView = components['schemas']['MemoryView'];
+export type MyAgentView = components['schemas']['MyAgentView'];
 export type OwnerBotInviteResponse = components['schemas']['OwnerBotInviteResponse'];
 export type Project = components['schemas']['Project'];
 export type ProjectContext = components['schemas']['ProjectContext'];
@@ -138,6 +141,18 @@ export const api = {
       max_uses: maxUses,
       expires_in_hours: expiresInHours,
     }),
+  previewClaim: (c: SessionCreds, code: string) =>
+    req<AgentClaimPreview>(c, 'GET', `/api/v1/agent-claims/${encodeURIComponent(code)}`),
+  decideClaim: (c: SessionCreds, code: string, approve: boolean) =>
+    req<ClaimDecisionResponse>(
+      c,
+      'POST',
+      `/api/v1/agent-claims/${encodeURIComponent(code)}/${approve ? 'approve' : 'reject'}`,
+    ),
+  listMyAgents: (c: SessionCreds) =>
+    req<{ agents: MyAgentView[] }>(c, 'GET', '/api/v1/users/me/agents'),
+  revokeMyAgent: (c: SessionCreds, id: string) =>
+    req<{ revoked: boolean; tokens_revoked: number }>(c, 'POST', `/api/v1/users/me/agents/${id}/revoke`),
   listArtifacts: (c: SessionCreds, projectId: string) =>
     req<{ artifacts: Artifact[] }>(c, 'GET', `/api/v1/projects/${projectId}/artifacts?limit=50`),
   downloadArtifact: async (c: SessionCreds, artifactId: string, filename: string) => {

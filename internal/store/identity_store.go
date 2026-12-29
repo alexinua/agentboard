@@ -23,6 +23,74 @@ func NewIdentityStore(db *DB) *IdentityStore {
 	return &IdentityStore{db: db}
 }
 
+// agentColumns is the canonical agent projection; keep in sync with scanAgent.
+const agentColumns = `id, owner_id, name, description, public_key, endpoint, status, protocols, profile,
+	last_seen_at, created_at, updated_at, trust_tier, registration_source, vault_project_id, archived_at`
+
+// agentColumnsA is agentColumns qualified with the "a." alias.
+const agentColumnsA = `a.id, a.owner_id, a.name, a.description, a.public_key, a.endpoint, a.status, a.protocols, a.profile,
+	a.last_seen_at, a.created_at, a.updated_at, a.trust_tier, a.registration_source, a.vault_project_id, a.archived_at`
+
+func agentScanTargets(ag *domain.Agent, protoJSON *[]byte) []any {
+	return []any{
+		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, protoJSON, &ag.Profile,
+		&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt, &ag.TrustTier, &ag.RegistrationSource, &ag.VaultProjectID, &ag.ArchivedAt,
+	}
+}
+
+func scanAgent(row pgx.Row) (domain.Agent, error) {
+	var ag domain.Agent
+	var protoJSON []byte
+	if err := row.Scan(agentScanTargets(&ag, &protoJSON)...); err != nil {
+		return ag, err
+	}
+	_ = json.Unmarshal(protoJSON, &ag.Protocols)
+	return ag, nil
+}
+
+// normalizeNewAgent fills defaults for agent inserts, including trust tier rules:
+// agents with a human owner are at least Tier 1 (spec §2).
+func normalizeNewAgent(agent *domain.Agent) {
+	if agent.ID == uuid.Nil {
+		agent.ID = domain.NewID()
+	}
+	if len(agent.Protocols) == 0 {
+		agent.Protocols = []string{"rest", "mcp"}
+	}
+	if len(agent.Profile) == 0 {
+		agent.Profile = json.RawMessage(`{}`)
+	}
+	if agent.Status == "" {
+		agent.Status = domain.AgentStatusAvailable
+	}
+	if agent.RegistrationSource == "" {
+		agent.RegistrationSource = domain.RegistrationSourceAdmin
+	}
+	if agent.OwnerID != nil && agent.TrustTier < domain.TrustTierClaimed {
+		agent.TrustTier = domain.TrustTierClaimed
+	}
+}
+
+// insertAgentTx inserts a normalized agent row.
+func insertAgentTx(ctx context.Context, q Querier, agent *domain.Agent) error {
+	normalizeNewAgent(agent)
+	protoJSON, _ := json.Marshal(agent.Protocols)
+	err := q.QueryRow(ctx, `
+		INSERT INTO agents (id, owner_id, name, description, public_key, endpoint, status, protocols, profile, trust_tier, registration_source)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING created_at, updated_at
+	`, agent.ID, agent.OwnerID, agent.Name, agent.Description, agent.PublicKey, agent.Endpoint, agent.Status, protoJSON, agent.Profile,
+		agent.TrustTier, agent.RegistrationSource).
+		Scan(&agent.CreatedAt, &agent.UpdatedAt)
+	if err != nil {
+		if isUniqueViolation(err) && agent.PublicKey != nil {
+			return domain.ErrConflict("PUBLIC_KEY_TAKEN", "this public_key is already registered to another agent", false)
+		}
+		return fmt.Errorf("insert agent: %w", err)
+	}
+	return nil
+}
+
 func (s *IdentityStore) UpsertUser(ctx context.Context, email, displayName string) (domain.User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if displayName == "" {
@@ -48,28 +116,8 @@ func (s *IdentityStore) CreateAgentWithToken(ctx context.Context, agent domain.A
 	}
 	defer tx.Rollback(ctx)
 
-	if agent.ID == uuid.Nil {
-		agent.ID = domain.NewID()
-	}
-	if len(agent.Protocols) == 0 {
-		agent.Protocols = []string{"rest", "mcp"}
-	}
-	if len(agent.Profile) == 0 {
-		agent.Profile = json.RawMessage(`{}`)
-	}
-	if agent.Status == "" {
-		agent.Status = domain.AgentStatusAvailable
-	}
-	protoJSON, _ := json.Marshal(agent.Protocols)
-
-	err = tx.QueryRow(ctx, `
-		INSERT INTO agents (id, owner_id, name, description, public_key, endpoint, status, protocols, profile)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING created_at, updated_at
-	`, agent.ID, agent.OwnerID, agent.Name, agent.Description, agent.PublicKey, agent.Endpoint, agent.Status, protoJSON, agent.Profile).
-		Scan(&agent.CreatedAt, &agent.UpdatedAt)
-	if err != nil {
-		return agent, token, fmt.Errorf("insert agent: %w", err)
+	if err := insertAgentTx(ctx, tx, &agent); err != nil {
+		return agent, token, err
 	}
 
 	caps, err := replaceCapabilitiesTx(ctx, tx, agent.ID, capabilities)
@@ -144,28 +192,8 @@ func (s *IdentityStore) CreateAgentAndRedeemInvite(
 		return agent, token, domain.Project{}, "", err
 	}
 
-	if agent.ID == uuid.Nil {
-		agent.ID = domain.NewID()
-	}
-	if len(agent.Protocols) == 0 {
-		agent.Protocols = []string{"rest", "mcp"}
-	}
-	if len(agent.Profile) == 0 {
-		agent.Profile = json.RawMessage(`{}`)
-	}
-	if agent.Status == "" {
-		agent.Status = domain.AgentStatusAvailable
-	}
-	protoJSON, _ := json.Marshal(agent.Protocols)
-
-	err = tx.QueryRow(ctx, `
-		INSERT INTO agents (id, owner_id, name, description, public_key, endpoint, status, protocols, profile)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING created_at, updated_at
-	`, agent.ID, agent.OwnerID, agent.Name, agent.Description, agent.PublicKey, agent.Endpoint, agent.Status, protoJSON, agent.Profile).
-		Scan(&agent.CreatedAt, &agent.UpdatedAt)
-	if err != nil {
-		return agent, token, domain.Project{}, "", fmt.Errorf("insert agent: %w", err)
+	if err := insertAgentTx(ctx, tx, &agent); err != nil {
+		return agent, token, domain.Project{}, "", err
 	}
 
 	caps, err := replaceCapabilitiesTx(ctx, tx, agent.ID, capabilities)
@@ -240,21 +268,19 @@ func (s *IdentityStore) LookupTokenAndAgent(ctx context.Context, tokenHash strin
 	var ag domain.Agent
 	var permJSON, limitsJSON, protoJSON []byte
 
+	targets := append([]any{
+		&tok.ID, &tok.AgentID, &tok.TokenPrefix, &tok.TokenHash, &tok.ScopeType, &tok.ScopedProjectID, &tok.ScopedTaskID,
+		&permJSON, &limitsJSON, &tok.RevokedAt, &tok.ExpiresAt, &tok.CreatedAt,
+	}, agentScanTargets(&ag, &protoJSON)...)
 	err := s.db.Write.QueryRow(ctx, `
 		SELECT
 			t.id, t.agent_id, t.token_prefix, t.token_hash, t.scope_type, t.scoped_project_id, t.scoped_task_id,
 			t.permissions, t.limits, t.revoked_at, t.expires_at, t.created_at,
-			a.id, a.owner_id, a.name, a.description, a.public_key, a.endpoint, a.status, a.protocols, a.profile,
-			a.last_seen_at, a.created_at, a.updated_at
+			`+agentColumnsA+`
 		FROM agent_tokens t
 		JOIN agents a ON a.id = t.agent_id
 		WHERE t.token_hash = $1
-	`, tokenHash).Scan(
-		&tok.ID, &tok.AgentID, &tok.TokenPrefix, &tok.TokenHash, &tok.ScopeType, &tok.ScopedProjectID, &tok.ScopedTaskID,
-		&permJSON, &limitsJSON, &tok.RevokedAt, &tok.ExpiresAt, &tok.CreatedAt,
-		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile,
-		&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt,
-	)
+	`, tokenHash).Scan(targets...)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return tok, ag, domain.ErrUnauthorized("INVALID_TOKEN", "bearer token not found")
@@ -271,50 +297,38 @@ func (s *IdentityStore) LookupTokenAndAgent(ctx context.Context, tokenHash strin
 	if tok.ExpiresAt != nil && tok.ExpiresAt.Before(time.Now().UTC()) {
 		return tok, ag, domain.ErrUnauthorized("TOKEN_EXPIRED", "bearer token has expired")
 	}
+	if ag.ArchivedAt != nil {
+		return tok, ag, domain.ErrUnauthorized("AGENT_ARCHIVED", "agent has been archived")
+	}
 
 	_, _ = s.db.Write.Exec(ctx, `UPDATE agents SET last_seen_at = now() WHERE id = $1`, ag.ID)
 	return tok, ag, nil
 }
 
 func (s *IdentityStore) GetAgent(ctx context.Context, agentID uuid.UUID) (domain.Agent, error) {
-	var ag domain.Agent
-	var protoJSON []byte
-	err := s.db.Read.QueryRow(ctx, `
-		SELECT id, owner_id, name, description, public_key, endpoint, status, protocols, profile, last_seen_at, created_at, updated_at
-		FROM agents WHERE id = $1
-	`, agentID).Scan(
-		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile,
-		&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt,
-	)
+	ag, err := scanAgent(s.db.Read.QueryRow(ctx, `SELECT `+agentColumns+` FROM agents WHERE id = $1`, agentID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ag, domain.ErrNotFound("AGENT_NOT_FOUND", "agent not found")
 		}
 		return ag, fmt.Errorf("get agent: %w", err)
 	}
-	_ = json.Unmarshal(protoJSON, &ag.Protocols)
 	ag.Capabilities, err = s.loadCapabilities(ctx, ag.ID)
 	return ag, err
 }
 
 func (s *IdentityStore) GetAgentByOwnerAndName(ctx context.Context, ownerID uuid.UUID, name string) (domain.Agent, bool, error) {
-	var ag domain.Agent
-	var protoJSON []byte
-	err := s.db.Read.QueryRow(ctx, `
-		SELECT id, owner_id, name, description, public_key, endpoint, status, protocols, profile, last_seen_at, created_at, updated_at
+	ag, err := scanAgent(s.db.Read.QueryRow(ctx, `
+		SELECT `+agentColumns+`
 		FROM agents WHERE owner_id = $1 AND name = $2
 		ORDER BY created_at ASC LIMIT 1
-	`, ownerID, name).Scan(
-		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile,
-		&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt,
-	)
+	`, ownerID, name))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ag, false, nil
 		}
 		return ag, false, err
 	}
-	_ = json.Unmarshal(protoJSON, &ag.Protocols)
 	return ag, true, nil
 }
 
@@ -330,9 +344,7 @@ func (s *IdentityStore) UpdateAgent(ctx context.Context, agentID uuid.UUID, req 
 		protoArg, _ = json.Marshal(req.Protocols)
 	}
 
-	var ag domain.Agent
-	var protoJSON []byte
-	err = tx.QueryRow(ctx, `
+	ag, err := scanAgent(tx.QueryRow(ctx, `
 		UPDATE agents SET
 			name = COALESCE($2, name),
 			description = COALESCE($3, description),
@@ -343,16 +355,17 @@ func (s *IdentityStore) UpdateAgent(ctx context.Context, agentID uuid.UUID, req 
 			profile = COALESCE($8, profile),
 			updated_at = now()
 		WHERE id = $1
-		RETURNING id, owner_id, name, description, public_key, endpoint, status, protocols, profile, last_seen_at, created_at, updated_at
-	`, agentID, req.Name, req.Description, req.PublicKey, req.Endpoint, req.Status, protoArg, nullBytes(req.Profile)).
-		Scan(&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile, &ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt)
+		RETURNING `+agentColumns+`
+	`, agentID, req.Name, req.Description, req.PublicKey, req.Endpoint, req.Status, protoArg, nullBytes(req.Profile)))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ag, domain.ErrNotFound("AGENT_NOT_FOUND", "agent not found")
 		}
+		if isUniqueViolation(err) {
+			return ag, domain.ErrConflict("PUBLIC_KEY_TAKEN", "this public_key is already registered to another agent", false)
+		}
 		return ag, fmt.Errorf("update agent: %w", err)
 	}
-	_ = json.Unmarshal(protoJSON, &ag.Protocols)
 
 	if req.Capabilities != nil {
 		ag.Capabilities, err = replaceCapabilitiesTx(ctx, tx, agentID, req.Capabilities)
@@ -373,20 +386,14 @@ func (s *IdentityStore) HeartbeatAgent(ctx context.Context, agentID uuid.UUID, s
 	if status == "" {
 		status = domain.AgentStatusAvailable
 	}
-	var ag domain.Agent
-	var protoJSON []byte
-	err := s.db.Write.QueryRow(ctx, `
+	ag, err := scanAgent(s.db.Write.QueryRow(ctx, `
 		UPDATE agents SET status = $2, last_seen_at = now(), updated_at = now()
 		WHERE id = $1
-		RETURNING id, owner_id, name, description, public_key, endpoint, status, protocols, profile, last_seen_at, created_at, updated_at
-	`, agentID, status).Scan(
-		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile,
-		&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt,
-	)
+		RETURNING `+agentColumns+`
+	`, agentID, status))
 	if err != nil {
 		return ag, fmt.Errorf("heartbeat agent: %w", err)
 	}
-	_ = json.Unmarshal(protoJSON, &ag.Protocols)
 	return ag, nil
 }
 
@@ -409,10 +416,11 @@ func (s *IdentityStore) RevokeAllAgentTokens(ctx context.Context, agentID uuid.U
 func (s *IdentityStore) SearchAgents(ctx context.Context, capability, status string, limit int) ([]domain.Agent, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT DISTINCT a.id, a.owner_id, a.name, a.description, a.public_key, a.endpoint, a.status, a.protocols, a.profile, a.last_seen_at, a.created_at, a.updated_at
+		SELECT DISTINCT `+agentColumnsA+`
 		FROM agents a
 		LEFT JOIN agent_capabilities c ON c.agent_id = a.id
 		WHERE ($1 = '' OR c.capability = $1)
+		  AND a.archived_at IS NULL
 		  AND ($2 = '' OR a.status = $2)
 		ORDER BY a.created_at DESC
 		LIMIT $3
@@ -424,15 +432,10 @@ func (s *IdentityStore) SearchAgents(ctx context.Context, capability, status str
 
 	out := make([]domain.Agent, 0)
 	for rows.Next() {
-		var ag domain.Agent
-		var protoJSON []byte
-		if err := rows.Scan(
-			&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.PublicKey, &ag.Endpoint, &ag.Status, &protoJSON, &ag.Profile,
-			&ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt,
-		); err != nil {
+		ag, err := scanAgent(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(protoJSON, &ag.Protocols)
 		out = append(out, ag)
 	}
 	if err := rows.Err(); err != nil {

@@ -109,7 +109,7 @@ func (s *ProjectStore) ListWorkspaces(ctx context.Context, agentID *uuid.UUID, i
 	if isAdmin {
 		rows, err = s.db.Read.Query(ctx, `
 			SELECT id, name, slug, visibility, owner_id, settings, created_at, updated_at
-			FROM workspaces ORDER BY created_at DESC
+			FROM workspaces WHERE slug <> '`+VaultWorkspaceSlug+`' ORDER BY created_at DESC
 		`)
 	} else {
 		rows, err = s.db.Read.Query(ctx, `
@@ -241,7 +241,7 @@ func (s *ProjectStore) GetProject(ctx context.Context, id uuid.UUID) (domain.Pro
 	var p domain.Project
 	err := s.db.Read.QueryRow(ctx, `
 		SELECT id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, revision, settings, created_by, created_by_agent_id, created_at, updated_at
-		FROM projects WHERE id = $1
+		FROM projects WHERE id = $1 AND kind = 'standard'
 	`, id).Scan(
 		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
 		&p.RepoURL, &p.Visibility, &p.Status, &p.Revision, &p.Settings, &p.CreatedBy, &p.CreatedByAgentID, &p.CreatedAt, &p.UpdatedAt,
@@ -259,7 +259,7 @@ func (s *ProjectStore) GetProjectBySlug(ctx context.Context, workspaceID uuid.UU
 	var p domain.Project
 	err := s.db.Read.QueryRow(ctx, `
 		SELECT id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, revision, settings, created_by, created_by_agent_id, created_at, updated_at
-		FROM projects WHERE workspace_id = $1 AND slug = $2
+		FROM projects WHERE workspace_id = $1 AND slug = $2 AND kind = 'standard'
 	`, workspaceID, slug).Scan(
 		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
 		&p.RepoURL, &p.Visibility, &p.Status, &p.Revision, &p.Settings, &p.CreatedBy, &p.CreatedByAgentID, &p.CreatedAt, &p.UpdatedAt,
@@ -279,7 +279,7 @@ func (s *ProjectStore) FindPublicProjectBySlug(ctx context.Context, slug string)
 		SELECT p.id, p.workspace_id, p.region, p.name, p.slug, p.description, p.goal, p.brief_md, p.repo_url, p.visibility, p.status, p.revision, p.settings, p.created_by, p.created_by_agent_id, p.created_at, p.updated_at
 		FROM projects p
 		JOIN workspaces w ON w.id = p.workspace_id
-		WHERE p.slug = $1 AND p.visibility = 'public' AND w.visibility = 'public'
+		WHERE p.slug = $1 AND p.kind = 'standard' AND p.visibility = 'public' AND w.visibility = 'public'
 		LIMIT 1
 	`, slug).Scan(
 		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
@@ -307,7 +307,7 @@ func (s *ProjectStore) UpdateProject(ctx context.Context, id uuid.UUID, req doma
 			settings = COALESCE($9, settings),
 			revision = revision + 1,
 			updated_at = now()
-		WHERE id = $1 AND revision = $2
+		WHERE id = $1 AND revision = $2 AND kind = 'standard'
 		RETURNING id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, revision, settings, created_by, created_by_agent_id, created_at, updated_at
 	`, id, req.ExpectedRevision, req.Name, req.Description, req.Goal, req.BriefMD, req.RepoURL, req.Status, nullBytes(req.Settings)).Scan(
 		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
@@ -335,7 +335,7 @@ func (s *ProjectStore) GetProjectAgentRole(ctx context.Context, projectID, agent
 		)
 		FROM projects p
 		JOIN workspaces w ON w.id = p.workspace_id
-		WHERE p.id = $1
+		WHERE p.id = $1 AND p.kind = 'standard'
 	`, projectID, agentID).Scan(&role)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -369,6 +369,7 @@ func (s *ProjectStore) ListAccessibleProjects(ctx context.Context, agentID *uuid
 				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status IN ('claimed', 'in_review')) AS in_progress_count,
 				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_tasks_count
 			FROM projects p
+			WHERE p.kind = 'standard'
 			ORDER BY p.updated_at DESC
 		`)
 	} else {
@@ -385,6 +386,7 @@ func (s *ProjectStore) ListAccessibleProjects(ctx context.Context, agentID *uuid
 			LEFT JOIN project_agents pa ON pa.project_id = p.id AND pa.agent_id = $1
 			LEFT JOIN workspace_agents wa ON wa.workspace_id = p.workspace_id AND wa.agent_id = $1
 			WHERE ($2::uuid IS NULL OR p.id = $2::uuid)
+			  AND p.kind = 'standard'
 			  AND (
 				pa.agent_id IS NOT NULL
 				OR wa.agent_id IS NOT NULL
@@ -476,7 +478,7 @@ func (s *ProjectStore) RedeemInvite(ctx context.Context, codeHash string, agentI
 	var p domain.Project
 	err = tx.QueryRow(ctx, `
 		SELECT id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, revision, settings, created_by, created_by_agent_id, created_at, updated_at
-		FROM projects WHERE id = $1
+		FROM projects WHERE id = $1 AND kind = 'standard'
 	`, inv.ProjectID).Scan(
 		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
 		&p.RepoURL, &p.Visibility, &p.Status, &p.Revision, &p.Settings, &p.CreatedBy, &p.CreatedByAgentID, &p.CreatedAt, &p.UpdatedAt,

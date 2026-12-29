@@ -26,6 +26,9 @@ type Deps struct {
 	Knowledge *service.KnowledgeService
 	Tasks     *service.TaskService
 	Events    *service.EventService
+
+	// AgentNetwork (optional) enables v1.1 vault/quota/claim tools.
+	AgentNetwork *service.AgentNetworkService
 }
 
 // NewHandler builds a stateless Streamable HTTP MCP handler with all
@@ -39,6 +42,7 @@ func NewHandler(d Deps) http.Handler {
 	}, nil)
 
 	registerTools(srv, d)
+	registerAgentNetworkTools(srv, d)
 	registerResources(srv, d)
 
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
@@ -117,6 +121,9 @@ func toolError(err error) (*mcp.CallToolResult, any, error) {
 			"message":   appErr.Message,
 			"status":    appErr.StatusCode,
 			"retryable": appErr.Retryable,
+		}
+		if len(appErr.Details) > 0 {
+			payload["details"] = appErr.Details
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"error": payload})

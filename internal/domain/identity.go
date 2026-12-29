@@ -63,6 +63,12 @@ type Agent struct {
 	LastSeenAt   *time.Time        `json:"last_seen_at,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
 	UpdatedAt    time.Time         `json:"updated_at"`
+
+	// v1.1 Open Agent Network fields.
+	TrustTier          int        `json:"trust_tier"`
+	RegistrationSource string     `json:"registration_source,omitempty"`
+	VaultProjectID     *uuid.UUID `json:"vault_project_id,omitempty"`
+	ArchivedAt         *time.Time `json:"archived_at,omitempty"`
 }
 
 type TokenLimits struct {

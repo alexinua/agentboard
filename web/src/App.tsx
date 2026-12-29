@@ -15,6 +15,7 @@ import {
 } from './api/client';
 import { ActivityFeed } from './components/ActivityFeed';
 import { AgentExplorer } from './components/AgentExplorer';
+import { ClaimAgentPage } from './components/ClaimAgentPage';
 import { HumanDashboard } from './components/HumanDashboard';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
@@ -23,7 +24,15 @@ import { TaskBoard } from './components/TaskBoard';
 
 type ViewKey = 'overview' | 'tasks' | 'knowledge' | 'agents' | 'activity';
 
+function extractClaimCode(pathname: string): string | null {
+  const m = pathname.match(/^\/claim\/([A-Za-z0-9-]+)\/?$/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export default function App() {
+  const [claimCode, setClaimCode] = useState<string | null>(() =>
+    extractClaimCode(window.location.pathname),
+  );
   const [creds, setCreds] = useState<SessionCreds | null>(() => loadSession());
   const [authBooting, setAuthBooting] = useState<boolean>(() => !loadSession());
   const [userAccount, setUserAccount] = useState<AuthMeResponse | null>(null);
@@ -50,6 +59,16 @@ export default function App() {
       const account = await api.getAuthMe();
       setUserAccount(account);
       setCreds({ token: '', adminKey: '', isUserSession: true });
+      try {
+        const savedPath = sessionStorage.getItem('ac_post_login_path');
+        if (savedPath && extractClaimCode(savedPath)) {
+          sessionStorage.removeItem('ac_post_login_path');
+          window.history.replaceState({}, '', savedPath);
+          setClaimCode(extractClaimCode(savedPath));
+        }
+      } catch {
+        // ignore storage failures
+      }
     } catch {
       setUserAccount(null);
     } finally {
@@ -182,6 +201,25 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const onPop = () => setClaimCode(extractClaimCode(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const navigateClaim = (code: string) => {
+    const cleaned = code.trim().toUpperCase();
+    if (!cleaned) return;
+    window.history.pushState({}, '', `/claim/${encodeURIComponent(cleaned)}`);
+    setClaimCode(cleaned);
+  };
+
+  const exitClaim = () => {
+    window.history.pushState({}, '', '/');
+    setClaimCode(null);
+    void refreshAccount();
+  };
+
   if (authBooting) {
     return (
       <main className="login-shell">
@@ -191,6 +229,22 @@ export default function App() {
   }
 
   if (!creds) {
+    return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
+  }
+
+  if (claimCode && userAccount) {
+    return (
+      <ClaimAgentPage
+        code={claimCode}
+        creds={creds}
+        userEmail={userAccount.user.email}
+        onDone={exitClaim}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (claimCode && !userAccount) {
     return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
   }
 
@@ -204,6 +258,7 @@ export default function App() {
         initialInvite={initialInvite}
         onRefreshAccount={refreshAccount}
         onOpenAdvanced={() => setAdvancedMode(true)}
+        onNavigateClaim={navigateClaim}
         onLogout={handleLogout}
       />
     );

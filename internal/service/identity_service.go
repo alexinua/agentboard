@@ -64,6 +64,13 @@ func (s *IdentityService) RegisterAgent(ctx context.Context, ac *security.AuthCo
 		Protocols:   req.Protocols,
 		Profile:     req.Profile,
 	}
+	if isAdmin {
+		ag.TrustTier = domain.TrustTierClaimed
+		ag.RegistrationSource = domain.RegistrationSourceAdmin
+	} else {
+		ag.TrustTier = domain.TrustTierSandbox
+		ag.RegistrationSource = domain.RegistrationSourceSelf
+	}
 	tok := domain.AgentToken{
 		ID:          domain.NewID(),
 		TokenPrefix: prefix,
@@ -119,6 +126,9 @@ func (s *IdentityService) JoinWithInvite(ctx context.Context, req domain.JoinWit
 		Status:      domain.AgentStatusAvailable,
 		Protocols:   req.Protocols,
 		Profile:     req.Profile,
+
+		TrustTier:          domain.TrustTierSandbox,
+		RegistrationSource: domain.RegistrationSourceInvite,
 	}
 	tok := domain.AgentToken{
 		ID:          domain.NewID(),

@@ -14,6 +14,7 @@ import {
 } from '../api/client';
 import { ActivityFeed } from './ActivityFeed';
 import { KnowledgeBrowser } from './KnowledgeBrowser';
+import { MyAgentsSection } from './MyAgentsSection';
 
 interface HumanDashboardProps {
   creds: SessionCreds;
@@ -23,6 +24,7 @@ interface HumanDashboardProps {
   initialInvite?: OwnerBotInviteResponse;
   onRefreshAccount: () => Promise<void>;
   onOpenAdvanced: () => void;
+  onNavigateClaim: (code: string) => void;
   onLogout: () => void;
 }
 
@@ -46,6 +48,7 @@ export function HumanDashboard({
   initialInvite,
   onRefreshAccount,
   onOpenAdvanced,
+  onNavigateClaim,
   onLogout,
 }: HumanDashboardProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -322,6 +325,8 @@ export function HumanDashboard({
                 </div>
               )}
             </section>
+
+            <MyAgentsSection creds={creds} onNavigateClaim={onNavigateClaim} />
           </>
         ) : (
           <>

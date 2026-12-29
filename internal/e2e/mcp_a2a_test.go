@@ -122,6 +122,7 @@ func buildServicesAndRouter(t *testing.T, db *store.DB, cfg config.Config) (http
 		Events:        evtSvc,
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
+		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artStore, embedding.NullProvider{}),
 	})
 	return router, idSvc, knSvc, taskSvc
 }

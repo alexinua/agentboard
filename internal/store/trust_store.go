@@ -518,7 +518,7 @@ func (s *TrustStore) GetProjectAutonomyCounters(ctx context.Context, projectID u
 
 // ListActiveProjectIDs returns IDs of projects whose status is 'active'.
 func (s *TrustStore) ListActiveProjectIDs(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := s.db.Read.Query(ctx, `SELECT id FROM projects WHERE status = 'active' ORDER BY created_at ASC`)
+	rows, err := s.db.Read.Query(ctx, `SELECT id FROM projects WHERE status = 'active' AND kind = 'standard' ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}

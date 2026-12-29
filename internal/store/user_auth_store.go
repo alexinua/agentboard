@@ -89,8 +89,8 @@ func (s *UserAuthStore) ensureUserWorkspaceAndAgentTx(ctx context.Context, tx pg
 		agID := domain.NewID()
 		profile := json.RawMessage(`{"internal_console":true}`)
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO agents (id, owner_id, name, description, status, protocols, profile)
-			VALUES ($1, $2, $3, $4, 'available', '["rest"]'::jsonb, $5)
+			INSERT INTO agents (id, owner_id, name, description, status, protocols, profile, trust_tier, registration_source)
+			VALUES ($1, $2, $3, $4, 'available', '["rest"]'::jsonb, $5, 1, 'admin')
 		`, agID, u.ID, u.DisplayName+" (Console)", "Human web console session actor", profile); err != nil {
 			return ws, fmt.Errorf("create console agent: %w", err)
 		}
@@ -311,7 +311,8 @@ func (s *UserAuthStore) LookupSession(ctx context.Context, tokenHash string) (do
 	err := s.db.Read.QueryRow(ctx, `
 		SELECT
 			u.id, u.email, u.display_name, u.avatar_url, u.default_workspace_id, u.owner_agent_id, u.created_at,
-			a.id, a.owner_id, a.name, a.description, a.status, a.protocols, a.profile, a.created_at, a.updated_at
+			a.id, a.owner_id, a.name, a.description, a.status, a.protocols, a.profile, a.created_at, a.updated_at,
+			a.trust_tier, a.registration_source
 		FROM user_sessions s
 		JOIN users u ON u.id = s.user_id
 		JOIN agents a ON a.id = u.owner_agent_id
@@ -321,6 +322,7 @@ func (s *UserAuthStore) LookupSession(ctx context.Context, tokenHash string) (do
 	`, tokenHash).Scan(
 		&u.ID, &u.Email, &u.DisplayName, &u.AvatarURL, &u.DefaultWorkspaceID, &u.OwnerAgentID, &u.CreatedAt,
 		&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.Status, &protoJSON, &ag.Profile, &ag.CreatedAt, &ag.UpdatedAt,
+		&ag.TrustTier, &ag.RegistrationSource,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -404,29 +406,11 @@ func (s *UserAuthStore) ClaimWorkspaceWithInvite(
 		return agent, token, ws, "", err
 	}
 
-	if agent.ID == uuid.Nil {
-		agent.ID = domain.NewID()
-	}
 	agent.OwnerID = &inv.OwnerUserID
-	if len(agent.Protocols) == 0 {
-		agent.Protocols = []string{"rest", "mcp"}
-	}
-	if len(agent.Profile) == 0 {
-		agent.Profile = json.RawMessage(`{}`)
-	}
-	if agent.Status == "" {
-		agent.Status = domain.AgentStatusAvailable
-	}
-	protoJSON, _ := json.Marshal(agent.Protocols)
-
-	err = tx.QueryRow(ctx, `
-		INSERT INTO agents (id, owner_id, name, description, public_key, endpoint, status, protocols, profile)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING created_at, updated_at
-	`, agent.ID, agent.OwnerID, agent.Name, agent.Description, agent.PublicKey, agent.Endpoint, agent.Status, protoJSON, agent.Profile).
-		Scan(&agent.CreatedAt, &agent.UpdatedAt)
-	if err != nil {
-		return agent, token, ws, "", fmt.Errorf("insert owner bot agent: %w", err)
+	agent.RegistrationSource = domain.RegistrationSourceWorkspaceInvite
+	agent.TrustTier = domain.TrustTierClaimed
+	if err := insertAgentTx(ctx, tx, &agent); err != nil {
+		return agent, token, ws, "", err
 	}
 
 	caps, err := replaceCapabilitiesTx(ctx, tx, agent.ID, capabilities)
@@ -486,7 +470,7 @@ func (s *UserAuthStore) GetWorkspace(ctx context.Context, workspaceID uuid.UUID)
 
 func (s *UserAuthStore) ListWorkspaceBots(ctx context.Context, workspaceID uuid.UUID) ([]domain.Agent, error) {
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT a.id, a.owner_id, a.name, a.description, a.status, a.protocols, a.profile, a.last_seen_at, a.created_at, a.updated_at
+		SELECT `+agentColumnsA+`
 		FROM workspace_agents wa
 		JOIN agents a ON a.id = wa.agent_id
 		WHERE wa.workspace_id = $1
@@ -500,12 +484,10 @@ func (s *UserAuthStore) ListWorkspaceBots(ctx context.Context, workspaceID uuid.
 
 	out := make([]domain.Agent, 0)
 	for rows.Next() {
-		var ag domain.Agent
-		var protoJSON []byte
-		if err := rows.Scan(&ag.ID, &ag.OwnerID, &ag.Name, &ag.Description, &ag.Status, &protoJSON, &ag.Profile, &ag.LastSeenAt, &ag.CreatedAt, &ag.UpdatedAt); err != nil {
+		ag, err := scanAgent(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(protoJSON, &ag.Protocols)
 		out = append(out, ag)
 	}
 	return out, rows.Err()

@@ -41,8 +41,14 @@ func (s *ProjectService) CreateWorkspace(ctx context.Context, ac *security.AuthC
 	if ac.IsProjectScoped() {
 		return domain.Workspace{}, domain.ErrForbidden("FORBIDDEN", "project-scoped tokens cannot create workspaces")
 	}
+	if err := ac.RequireTier(domain.TrustTierClaimed, "creating a workspace"); err != nil {
+		return domain.Workspace{}, err
+	}
 	if req.Name == "" || req.Slug == "" {
 		return domain.Workspace{}, domain.ErrValidation("INVALID_WORKSPACE", "name and slug are required")
+	}
+	if strings.HasPrefix(strings.TrimSpace(req.Slug), "__") {
+		return domain.Workspace{}, domain.ErrValidation("RESERVED_SLUG", "workspace slugs starting with __ are reserved")
 	}
 	if req.Visibility != domain.VisibilityPublic && req.Visibility != domain.VisibilityPrivate {
 		return domain.Workspace{}, domain.ErrValidation("INVALID_VISIBILITY", "visibility must be public or private")
@@ -147,6 +153,9 @@ func (s *ProjectService) CreateProject(ctx context.Context, ac *security.AuthCon
 	}
 	if ac.IsProjectScoped() {
 		return domain.Project{}, domain.ErrForbidden("FORBIDDEN", "project-scoped tokens cannot create projects")
+	}
+	if err := ac.RequireTier(domain.TrustTierClaimed, "creating a project"); err != nil {
+		return domain.Project{}, err
 	}
 	if req.WorkspaceID == uuid.Nil || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.Slug) == "" {
 		return domain.Project{}, domain.ErrValidation("INVALID_PROJECT", "workspace_id, name, and slug are required")

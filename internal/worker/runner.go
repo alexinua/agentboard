@@ -27,7 +27,15 @@ type Options struct {
 	BaseRetryDelay      time.Duration
 	EmbeddingDim        int
 	AutoCoordinate      bool
+
+	// Agent network housekeeping (v1.1 Stage 1). Nil Network disables it.
+	Network             *store.AgentNetworkStore
+	SandboxArchiveDays  int
+	VaultPurgeGraceDays int
 }
+
+// networkMaintEvery throttles agent-network housekeeping relative to the maintenance tick.
+const networkMaintEvery = 10 * time.Minute
 
 type Runner struct {
 	jobs     *store.JobStore
@@ -39,6 +47,8 @@ type Runner struct {
 
 	mu       sync.RWMutex
 	handlers map[string]JobHandler
+
+	lastNetworkMaint time.Time
 }
 
 func NewRunner(
@@ -239,6 +249,8 @@ func (r *Runner) RunMaintenance(ctx context.Context) {
 			slog.Error("maintenance reputation recompute failed", "err", err)
 		}
 	}
+
+	r.runNetworkMaintenance(ctx)
 
 	if r.opts.AutoCoordinate && r.orch != nil && r.trust != nil {
 		sched, err := r.trust.GetSchedulerState(ctx)

@@ -54,6 +54,7 @@ func newClosedRegServer(t *testing.T, env *testEnv) *httptest.Server {
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
+		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(env.db), knStore, artStore, embedding.NullProvider{}),
 	})
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)

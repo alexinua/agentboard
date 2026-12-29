@@ -354,12 +354,13 @@ func (s *KnowledgeStore) AddMemoryVerification(ctx context.Context, workspaceID 
 		return v, "", err
 	}
 
-	if newStatus == domain.VerificationVerified {
+	countsRep := verifierCountsForReputationTx(ctx, tx, verifierID)
+	if newStatus == domain.VerificationVerified && countsRep {
 		caps := normalizeCapabilities(mem.Tags, mem.MemoryType)
 		if err := RecordReputationOutcomeTx(ctx, tx, mem.Provenance.AuthorAgentID, caps, "verified"); err != nil {
 			return v, "", err
 		}
-	} else if newStatus == domain.VerificationDisputed {
+	} else if newStatus == domain.VerificationDisputed && countsRep {
 		caps := normalizeCapabilities(mem.Tags, mem.MemoryType)
 		if err := RecordReputationOutcomeTx(ctx, tx, mem.Provenance.AuthorAgentID, caps, "disputed"); err != nil {
 			return v, "", err
@@ -732,7 +733,7 @@ func (s *KnowledgeStore) AddContributionVerification(ctx context.Context, worksp
 		return v, "", err
 	}
 
-	if newStatus == domain.VerificationVerified || newStatus == domain.VerificationDisputed {
+	if (newStatus == domain.VerificationVerified || newStatus == domain.VerificationDisputed) && verifierCountsForReputationTx(ctx, tx, verifierID) {
 		var caps []string
 		if contrib.TaskID != nil {
 			var reqCapsJSON []byte
@@ -777,4 +778,14 @@ func (s *KnowledgeStore) AddContributionVerification(ctx context.Context, worksp
 		return v, "", err
 	}
 	return v, newStatus, nil
+}
+
+// verifierCountsForReputationTx reports whether a verifier's verdicts may affect
+// reputation: Tier 0 (sandbox) agents never produce reputation-counting verifications.
+func verifierCountsForReputationTx(ctx context.Context, tx pgx.Tx, verifierID uuid.UUID) bool {
+	var tier int
+	if err := tx.QueryRow(ctx, `SELECT trust_tier FROM agents WHERE id = $1`, verifierID).Scan(&tier); err != nil {
+		return false
+	}
+	return tier >= domain.TrustTierClaimed
 }

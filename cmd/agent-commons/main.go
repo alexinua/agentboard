@@ -323,6 +323,9 @@ func workerCmd() *cobra.Command {
 				MaintenanceInterval: time.Duration(cfg.WorkerMaintSeconds) * time.Second,
 				EmbeddingDim:        cfg.EmbeddingDim,
 				AutoCoordinate:      cfg.WorkerAutoCoordinate,
+				Network:             store.NewAgentNetworkStore(db),
+				SandboxArchiveDays:  cfg.SandboxArchiveDays,
+				VaultPurgeGraceDays: cfg.VaultPurgeGraceDays,
 			})
 
 			slog.Info("agent-commons worker started",
@@ -364,5 +367,6 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
+		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artifactStore, embedder),
 	}
 }

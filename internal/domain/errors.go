@@ -19,6 +19,9 @@ type AppError struct {
 	Message    string
 	Retryable  bool
 	Err        error
+	// Details is optional structured context rendered as error.details
+	// (e.g. retry_after_seconds for QUOTA_EXCEEDED, current_revision for REVISION_CONFLICT).
+	Details map[string]any
 }
 
 func (e *AppError) Error() string {

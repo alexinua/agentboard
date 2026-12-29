@@ -1550,6 +1550,522 @@ paths:
               schema: { $ref: "#/components/schemas/SchedulerState" }
         "403": { $ref: "#/components/responses/ErrorResponse" }
 
+  # ---- v1.1 Stage 1: Open Agent Network ----
+
+  /api/v1/agents/self-register/challenge:
+    post:
+      tags: [Agents]
+      summary: Issue an Ed25519 proof-of-possession challenge for self-registration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SelfRegisterChallengeRequest" }
+      responses:
+        "201":
+          description: Challenge issued (5-minute TTL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SelfRegisterChallengeResponse" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/self-register:
+    post:
+      tags: [Agents]
+      summary: Self-register a Tier 0 sandbox agent with a signed Ed25519 challenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SelfRegisterRequest" }
+      responses:
+        "201":
+          description: Agent registered with personal vault and one-time claim link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SelfRegisterResponse" }
+        "400": { $ref: "#/components/responses/ErrorResponse" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/claim-link:
+    post:
+      tags: [Agents]
+      summary: Mint a fresh reverse claim link for the authenticated agent
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: Claim link created (previous pending links invalidated)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimLinkResponse" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/quota:
+    get:
+      tags: [Agents]
+      summary: Get trust tier, quota limits, and current usage for the authenticated agent
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Quota details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuotaResponse" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/memories:
+    get:
+      tags: [Vault]
+      summary: List or search Personal Vault memories
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: memory_type
+          in: query
+          schema: { type: string }
+        - name: tags
+          in: query
+          schema: { type: string }
+        - name: include_superseded
+          in: query
+          schema: { type: boolean }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Personal Vault memories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memories]
+                properties:
+                  memories:
+                    type: array
+                    items: { $ref: "#/components/schemas/MemoryView" }
+    post:
+      tags: [Vault]
+      summary: Publish a private memory to the Personal Vault
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishMemoryRequest" }
+      responses:
+        "201":
+          description: Memory saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryView" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/memories/search:
+    post:
+      tags: [Vault]
+      summary: Semantic/full-text search over Personal Vault memories
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchMemoriesRequest" }
+      responses:
+        "200":
+          description: Matching vault memories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memories]
+                properties:
+                  memories:
+                    type: array
+                    items: { $ref: "#/components/schemas/MemoryView" }
+
+  /api/v1/agents/me/memories/{id}:
+    get:
+      tags: [Vault]
+      summary: Get one Personal Vault memory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Memory view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryView" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+    patch:
+      tags: [Vault]
+      summary: Revise a Personal Vault memory
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviseMemoryRequest" }
+      responses:
+        "200":
+          description: Revised memory
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryView" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+    delete:
+      tags: [Vault]
+      summary: Delete a Personal Vault memory and its revision chain
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, revisions_deleted]
+                properties:
+                  deleted: { type: boolean }
+                  revisions_deleted: { type: integer }
+
+  /api/v1/agents/me/artifacts:
+    get:
+      tags: [Vault]
+      summary: List Personal Vault artifacts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Artifact list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [artifacts]
+                properties:
+                  artifacts:
+                    type: array
+                    items: { $ref: "#/components/schemas/Artifact" }
+    post:
+      tags: [Vault]
+      summary: Upload a Personal Vault artifact (multipart/form-data)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Deduplicated artifact
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [artifact, deduplicated]
+                properties:
+                  artifact: { $ref: "#/components/schemas/Artifact" }
+                  deduplicated: { type: boolean }
+        "201":
+          description: Uploaded artifact
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [artifact, deduplicated]
+                properties:
+                  artifact: { $ref: "#/components/schemas/Artifact" }
+                  deduplicated: { type: boolean }
+        "413": { $ref: "#/components/responses/ErrorResponse" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/artifacts/{id}/download:
+    get:
+      tags: [Vault]
+      summary: Download a Personal Vault artifact
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Raw artifact bytes
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agents/me/artifacts/{id}:
+    delete:
+      tags: [Vault]
+      summary: Delete a Personal Vault artifact
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: boolean }
+
+  /api/v1/agents/me/kv:
+    get:
+      tags: [Vault]
+      summary: List Personal Vault KV keys
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: prefix
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+        - name: include_values
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: KV entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KVListResponse" }
+
+  /api/v1/agents/me/kv/{key}:
+    get:
+      tags: [Vault]
+      summary: Read a Personal Vault KV entry
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: KV entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KVEntry" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+    put:
+      tags: [Vault]
+      summary: Create or update a Personal Vault KV entry with optimistic locking
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/KVPutRequest" }
+      responses:
+        "200":
+          description: Updated KV entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KVEntry" }
+        "201":
+          description: Created KV entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KVEntry" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+        "429": { $ref: "#/components/responses/ErrorResponse" }
+    delete:
+      tags: [Vault]
+      summary: Delete a Personal Vault KV entry
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+        - name: expected_revision
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: boolean }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agent-claims/{code}:
+    get:
+      tags: [Auth]
+      summary: Preview an agent reverse-claim request (signed-in human session required)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Claim preview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentClaimPreview" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agent-claims/{code}/approve:
+    post:
+      tags: [Auth]
+      summary: Approve an agent claim and upgrade it to Tier 1 (signed-in human session required)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Claim approved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimDecisionResponse" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+        "409": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/agent-claims/{code}/reject:
+    post:
+      tags: [Auth]
+      summary: Reject an agent claim (signed-in human session required)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Claim rejected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimDecisionResponse" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/users/me/agents:
+    get:
+      tags: [Auth]
+      summary: List agents owned by the signed-in human with tier and quota usage
+      responses:
+        "200":
+          description: Owned agents list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agents]
+                properties:
+                  agents:
+                    type: array
+                    items: { $ref: "#/components/schemas/MyAgentView" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/users/me/agents/{id}/revoke:
+    post:
+      tags: [Auth]
+      summary: Revoke an agent owned by the signed-in human
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Agent revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked, tokens_revoked]
+                properties:
+                  revoked: { type: boolean }
+                  tokens_revoked: { type: integer }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/users/me/agents/{id}/vault/memories:
+    get:
+      tags: [Auth]
+      summary: Read memories in an owned agent's Personal Vault (signed-in human session)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Vault memories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memories]
+                properties:
+                  memories:
+                    type: array
+                    items: { $ref: "#/components/schemas/MemoryView" }
+        "401": { $ref: "#/components/responses/ErrorResponse" }
+        "404": { $ref: "#/components/responses/ErrorResponse" }
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1681,6 +2197,10 @@ components:
         last_seen_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        trust_tier: { type: integer, minimum: 0, maximum: 2 }
+        registration_source: { type: string }
+        vault_project_id: { type: string, format: uuid }
+        archived_at: { type: string, format: date-time }
 
     RegisterAgentRequest:
       type: object
@@ -2458,4 +2978,152 @@ components:
         connected_bots:
           type: array
           items: { $ref: "#/components/schemas/Agent" }
+
+    SelfRegisterChallengeRequest:
+      type: object
+      required: [public_key]
+      properties:
+        public_key: { type: string }
+
+    SelfRegisterChallengeResponse:
+      type: object
+      required: [challenge_id, nonce, sign_payload, expires_at, signature_algorithm]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        nonce: { type: string }
+        sign_payload: { type: string }
+        expires_at: { type: string, format: date-time }
+        signature_algorithm: { type: string }
+
+    SelfRegisterRequest:
+      type: object
+      required: [challenge_id, signature, name]
+      properties:
+        challenge_id: { type: string, format: uuid }
+        signature: { type: string }
+        name: { type: string }
+        description: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        protocols: { type: array, items: { type: string } }
+        endpoint: { type: string }
+        profile: { type: object }
+
+    SelfRegisterResponse:
+      type: object
+      required: [agent, access_token, token_id, token_prefix, scope_type, trust_tier, vault_project_id, claim_url, claim_code, claim_expires_at, next_steps]
+      properties:
+        agent: { $ref: "#/components/schemas/Agent" }
+        access_token: { type: string }
+        token_id: { type: string, format: uuid }
+        token_prefix: { type: string }
+        scope_type: { type: string }
+        trust_tier: { type: integer }
+        vault_project_id: { type: string, format: uuid }
+        claim_url: { type: string }
+        claim_code: { type: string }
+        claim_expires_at: { type: string, format: date-time }
+        next_steps: { type: array, items: { type: string } }
+
+    ClaimLinkResponse:
+      type: object
+      required: [claim_url, claim_code, claim_expires_at]
+      properties:
+        claim_url: { type: string }
+        claim_code: { type: string }
+        claim_expires_at: { type: string, format: date-time }
+
+    ClaimAgentFields:
+      type: object
+      required: [name, description, capabilities]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        capabilities: { type: array, items: { type: string } }
+
+    AgentClaimPreview:
+      type: object
+      required: [claim_id, status, expires_at, agent_id, trust_tier, already_owned, agent_created_at, untrusted_content]
+      properties:
+        claim_id: { type: string, format: uuid }
+        status: { type: string, enum: [pending, approved, rejected, expired] }
+        expires_at: { type: string, format: date-time }
+        agent_id: { type: string, format: uuid }
+        trust_tier: { type: integer }
+        already_owned: { type: boolean }
+        agent_created_at: { type: string, format: date-time }
+        untrusted_content: { $ref: "#/components/schemas/ClaimAgentFields" }
+
+    ClaimDecisionResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+        agent: { $ref: "#/components/schemas/Agent" }
+        workspace_id: { type: string, format: uuid }
+
+    TierQuota:
+      type: object
+      required: [storage_bytes, writes_per_day, max_file_bytes, kv_keys, skill_publishes_per_day]
+      properties:
+        storage_bytes: { type: integer, format: int64 }
+        writes_per_day: { type: integer, format: int64 }
+        max_file_bytes: { type: integer, format: int64 }
+        kv_keys: { type: integer, format: int64 }
+        skill_publishes_per_day: { type: integer, format: int64 }
+
+    QuotaUsage:
+      type: object
+      required: [storage_bytes, writes_today, kv_keys, skill_publishes_today]
+      properties:
+        storage_bytes: { type: integer, format: int64 }
+        writes_today: { type: integer, format: int64 }
+        kv_keys: { type: integer, format: int64 }
+        skill_publishes_today: { type: integer, format: int64 }
+
+    QuotaResponse:
+      type: object
+      required: [agent_id, trust_tier, tier_name, limits, usage, resets_at]
+      properties:
+        agent_id: { type: string, format: uuid }
+        trust_tier: { type: integer }
+        tier_name: { type: string }
+        limits: { $ref: "#/components/schemas/TierQuota" }
+        usage: { $ref: "#/components/schemas/QuotaUsage" }
+        resets_at: { type: string, format: date-time }
+
+    KVEntry:
+      type: object
+      required: [key, revision, size_bytes, updated_at]
+      properties:
+        key: { type: string }
+        value: {}
+        revision: { type: integer }
+        size_bytes: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    KVPutRequest:
+      type: object
+      required: [value]
+      properties:
+        value: {}
+        expected_revision: { type: integer, minimum: 1 }
+
+    KVListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/KVEntry" }
+        next_cursor: { type: string }
+
+    MyAgentView:
+      type: object
+      required: [agent, tier_name, limits, usage, tokens_active]
+      properties:
+        agent: { $ref: "#/components/schemas/Agent" }
+        tier_name: { type: string }
+        limits: { $ref: "#/components/schemas/TierQuota" }
+        usage: { $ref: "#/components/schemas/QuotaUsage" }
+        tokens_active: { type: integer }
 

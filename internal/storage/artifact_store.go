@@ -27,6 +27,12 @@ type ArtifactStore interface {
 	Open(ctx context.Context, storageURI string) (io.ReadCloser, error)
 }
 
+// Deleter is optionally implemented by stores that can remove unreferenced blobs
+// (used when a personal vault file is deleted).
+type Deleter interface {
+	Delete(ctx context.Context, storageURI string) error
+}
+
 // LocalVolumeStore persists content-addressed blobs under a local directory.
 type LocalVolumeStore struct {
 	baseDir string
@@ -112,6 +118,25 @@ func (s *LocalVolumeStore) Open(_ context.Context, storageURI string) (io.ReadCl
 		return nil, errors.New("artifact path escapes base directory")
 	}
 	return os.Open(full)
+}
+
+// Delete removes a local blob. Missing files are not an error.
+func (s *LocalVolumeStore) Delete(_ context.Context, storageURI string) error {
+	if !strings.HasPrefix(storageURI, "local://") {
+		return fmt.Errorf("unsupported storage uri scheme: %s", storageURI)
+	}
+	clean := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(storageURI, "local://")))
+	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		return errors.New("invalid artifact path")
+	}
+	full := filepath.Join(s.baseDir, clean)
+	if !strings.HasPrefix(full, s.baseDir+string(filepath.Separator)) {
+		return errors.New("artifact path escapes base directory")
+	}
+	if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // S3CompatibleStore persists blobs to S3/Cloudflare R2/MinIO using AWS SigV4

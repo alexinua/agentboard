@@ -44,6 +44,13 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     setError('');
     const enabled = provider === 'google' ? providers?.google : providers?.azure;
     if (enabled) {
+      if (window.location.pathname.startsWith('/claim/')) {
+        try {
+          sessionStorage.setItem('ac_post_login_path', window.location.pathname);
+        } catch {
+          // ignore storage failures
+        }
+      }
       window.location.href = `/auth/${provider}/start`;
       return;
     }

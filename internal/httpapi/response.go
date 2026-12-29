@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -16,10 +17,12 @@ type errorEnvelope struct {
 }
 
 type errorBody struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	RequestID string `json:"request_id"`
-	Retryable bool   `json:"retryable"`
+	Code              string         `json:"code"`
+	Message           string         `json:"message"`
+	RequestID         string         `json:"request_id"`
+	Retryable         bool           `json:"retryable"`
+	RetryAfterSeconds int            `json:"retry_after_seconds,omitempty"`
+	Details           map[string]any `json:"details,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
@@ -35,14 +38,18 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		if appErr.StatusCode >= 500 {
 			slog.Error("request failed", "request_id", reqID, "code", appErr.Code, "err", appErr.Err)
 		}
-		writeJSON(w, appErr.StatusCode, errorEnvelope{
-			Error: errorBody{
-				Code:      appErr.Code,
-				Message:   appErr.Message,
-				RequestID: reqID,
-				Retryable: appErr.Retryable,
-			},
-		})
+		body := errorBody{
+			Code:      appErr.Code,
+			Message:   appErr.Message,
+			RequestID: reqID,
+			Retryable: appErr.Retryable,
+			Details:   appErr.Details,
+		}
+		if ra, ok := appErr.Details["retry_after_seconds"].(int); ok && ra > 0 {
+			body.RetryAfterSeconds = ra
+			w.Header().Set("Retry-After", strconv.Itoa(ra))
+		}
+		writeJSON(w, appErr.StatusCode, errorEnvelope{Error: body})
 		return
 	}
 

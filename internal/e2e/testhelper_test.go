@@ -54,7 +54,8 @@ func setupTestEnv(t *testing.T) *testEnv {
 			task_claims, artifacts, verifications, evidence, contributions, memories,
 			invite_codes, workspace_invites, agent_tokens, tasks, project_agents, projects,
 			workspace_agents, agent_capabilities, agents, workspace_members,
-			workspaces, user_sessions, user_identities, users, system_settings
+			workspaces, user_sessions, user_identities, users, system_settings,
+			registration_challenges, agent_claims, agent_usage_daily, agent_storage_usage, agent_kv
 		RESTART IDENTITY CASCADE
 	`)
 	if err != nil {
@@ -78,6 +79,12 @@ func setupTestEnv(t *testing.T) *testEnv {
 		DefaultMaxConcurrentTasks:      5,
 		MaxDelegationDepth:             3,
 		MaxChildTasks:                  5,
+		SelfRegistrationEnabled:        true,
+		SelfRegistrationDailyCap:       200,
+		SelfRegistrationPerIPDaily:     5,
+		SandboxArchiveDays:             30,
+		VaultPurgeGraceDays:            30,
+		TierQuotas:                     config.DefaultTierQuotas(),
 	}
 
 	artStore, err := storage.NewLocalVolumeStore(cfg.ArtifactLocalDir)
@@ -112,6 +119,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
+		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artStore, embedding.NullProvider{}),
 	})
 
 	srv := httptest.NewServer(router)
@@ -166,7 +174,8 @@ func bearer(token string) map[string]string {
 
 func (e *testEnv) registerAgent(t *testing.T, name string, caps ...string) (string, string) {
 	t.Helper()
-	status, raw := e.doJSON(t, http.MethodPost, "/api/v1/agents", nil, map[string]any{
+	// Admin-provisioned agents are Tier 1 (claimed), matching pre-v1.1 behaviour.
+	status, raw := e.doJSON(t, http.MethodPost, "/api/v1/agents", map[string]string{"X-Admin-Key": testAdminKey}, map[string]any{
 		"name":         name,
 		"capabilities": caps,
 	})
