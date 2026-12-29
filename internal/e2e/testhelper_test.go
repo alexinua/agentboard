@@ -56,13 +56,15 @@ func setupTestEnv(t *testing.T) *testEnv {
 			workspace_agents, agent_capabilities, agents, workspace_members,
 			workspaces, user_sessions, user_identities, users, system_settings,
 			registration_challenges, agent_claims, agent_usage_daily, agent_storage_usage, agent_kv,
-			skill_verifications, skill_versions, skills, share_grants
+			skill_verifications, skill_versions, skills, share_grants,
+			task_bounties, ledger_entries, ledger_transactions
 		RESTART IDENTITY CASCADE
 	`)
 	if err != nil {
 		db.Close()
 		t.Fatalf("truncate tables: %v", err)
 	}
+	_, _ = db.Write.Exec(ctx, `DELETE FROM credit_accounts WHERE owner_type <> 'system'`)
 
 	cfg := config.Config{
 		HTTPAddr:                       ":0",
@@ -126,6 +128,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artStore, embedding.NullProvider{}),
 		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedding.NullProvider{}),
 		Sharing:       service.NewSharingService(cfg, sharingStore, projStore, embedding.NullProvider{}),
+		Credits:       service.NewCreditService(store.NewCreditStore(db), projStore, taskStore),
 	})
 
 	srv := httptest.NewServer(router)

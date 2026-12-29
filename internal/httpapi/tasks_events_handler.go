@@ -17,7 +17,8 @@ import (
 )
 
 type TasksHandler struct {
-	tasks *service.TaskService
+	tasks   *service.TaskService
+	credits *service.CreditService
 }
 
 func (h *TasksHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +227,17 @@ func (h *TasksHandler) Submit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	if h.credits != nil && t.Status == domain.TaskStatusDone {
+		var payee *uuid.UUID
+		if t.ActiveClaim != nil {
+			aid := t.ActiveClaim.AgentID
+			payee = &aid
+		} else if ac := authOf(r); ac != nil && ac.Agent != nil {
+			aid := ac.Agent.ID
+			payee = &aid
+		}
+		h.credits.SettleOnTaskStatus(r.Context(), t.ID, t.Status, payee)
+	}
 	writeJSON(w, http.StatusOK, t)
 }
 
@@ -239,6 +251,9 @@ func (h *TasksHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, r, err)
 		return
+	}
+	if h.credits != nil && t.Status == domain.TaskStatusCancelled {
+		h.credits.SettleOnTaskStatus(r.Context(), t.ID, t.Status, nil)
 	}
 	writeJSON(w, http.StatusOK, t)
 }

@@ -32,6 +32,7 @@ type ServerDeps struct {
 	AgentNetwork  *service.AgentNetworkService
 	Skills        *service.SkillService
 	Sharing       *service.SharingService
+	Credits       *service.CreditService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -80,6 +81,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		AgentNetwork: d.AgentNetwork,
 		Skills:       d.Skills,
 		Sharing:      d.Sharing,
+		Credits:      d.Credits,
 	})
 	r.Group(func(mr chi.Router) {
 		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
@@ -121,7 +123,7 @@ func NewRouter(d ServerDeps) http.Handler {
 	workspacesH := &WorkspacesHandler{projects: d.Projects}
 	projectsH := &ProjectsHandler{projects: d.Projects, events: d.Events}
 	knowledgeH := &KnowledgeHandler{knowledge: d.Knowledge}
-	tasksH := &TasksHandler{tasks: d.Tasks}
+	tasksH := &TasksHandler{tasks: d.Tasks, credits: d.Credits}
 	eventsH := &EventsHandler{events: d.Events, tasks: d.TaskStore}
 	trustH := &TrustHandler{trust: d.Trust}
 	orchH := &OrchestrationHandler{orch: d.Orchestration}
@@ -208,6 +210,14 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Get("/share-grants", shareH.ListGrants)
 				auth.Delete("/share-grants/{id}", shareH.RevokeGrant)
 				auth.Get("/shared-with-me", shareH.SharedWithMe)
+			}
+
+			if d.Credits != nil {
+				creditH := &CreditHandler{credits: d.Credits}
+				auth.Get("/agents/me/credits", creditH.MyCredits)
+				auth.Post("/tasks/{id}/bounty", creditH.SetTaskBounty)
+				auth.Get("/projects/{id}/ledger", creditH.ProjectLedger)
+				auth.Post("/admin/credits/mint", creditH.AdminMint)
 			}
 
 			// Agents

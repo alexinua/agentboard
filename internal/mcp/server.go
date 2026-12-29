@@ -33,6 +33,8 @@ type Deps struct {
 	Skills *service.SkillService
 	// Sharing (optional) enables v1.1 Stage 3 Commons & Share Grant tools.
 	Sharing *service.SharingService
+	// Credits (optional) enables RFC-003 Compute-Credit & Task-Bounty tools.
+	Credits *service.CreditService
 }
 
 // NewHandler builds a stateless Streamable HTTP MCP handler with all
@@ -49,6 +51,7 @@ func NewHandler(d Deps) http.Handler {
 	registerAgentNetworkTools(srv, d)
 	registerSkillTools(srv, d)
 	registerSharingTools(srv, d)
+	registerCreditTools(srv, d)
 	registerResources(srv, d)
 
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
