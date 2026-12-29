@@ -228,12 +228,14 @@ func (s *TaskStore) GetTask(ctx context.Context, id uuid.UUID) (domain.Task, err
 		SELECT id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 		FROM tasks WHERE id = $1
 	`, id).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -248,12 +250,13 @@ func (s *TaskStore) GetTask(ctx context.Context, id uuid.UUID) (domain.Task, err
 	return t, nil
 }
 
-func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status string, availableOnly bool, limit int) ([]domain.Task, error) {
+func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status string, availableOnly bool, needsAttentionOnly bool, limit int) ([]domain.Task, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
 		SELECT t.id, t.project_id, t.parent_task_id, t.task_kind, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
 			t.artifact_refs, t.revision, t.created_by_agent_id, t.owner_agent_id, t.reviewer_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
+			t.rework_count, t.needs_human_attention, t.attention_reason,
 			t.created_at, t.updated_at
 		FROM tasks t
 		WHERE t.project_id = $1
@@ -261,15 +264,17 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 		  AND (NOT $3 OR (
 			t.status = 'open'
 			AND t.task_kind <> 'epic'
+			AND NOT t.needs_human_attention
 			AND NOT EXISTS (
 				SELECT 1 FROM task_dependencies td
 				JOIN tasks dep ON dep.id = td.depends_on_task_id
 				WHERE td.task_id = t.id AND dep.status <> 'done'
 			)
 		  ))
+		  AND (NOT $4 OR t.needs_human_attention = TRUE)
 		ORDER BY t.priority DESC, t.created_at ASC
-		LIMIT $4
-	`, projectID, status, availableOnly, limit)
+		LIMIT $5
+	`, projectID, status, availableOnly, needsAttentionOnly, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
 	}
@@ -283,6 +288,7 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 			&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 			&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 			&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+			&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 			&t.CreatedAt, &t.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -324,12 +330,14 @@ func (s *TaskStore) UpdateTask(ctx context.Context, taskID uuid.UUID, req domain
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, req.ExpectedRevision, req.Title, req.DescriptionMD, nullBytes(req.Requirements),
 		nullBytes(req.AcceptanceCriteria), reqCapsArg, req.Priority, req.Status, nullBytes(req.Budget), req.TaskKind).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -414,11 +422,13 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 		SELECT t.id, t.project_id, t.parent_task_id, t.task_kind, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
 			t.artifact_refs, t.revision, t.created_by_agent_id, t.owner_agent_id, t.reviewer_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
+			t.rework_count, t.needs_human_attention, t.attention_reason,
 			t.created_at, t.updated_at
 		FROM tasks t
 		WHERE t.project_id = $1
 		  AND t.status = 'open'
 		  AND t.task_kind <> 'epic'
+		  AND NOT t.needs_human_attention
 		  AND NOT EXISTS (
 			SELECT 1 FROM task_dependencies td
 			JOIN tasks dep ON dep.id = td.depends_on_task_id
@@ -431,6 +441,7 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -672,11 +683,13 @@ func (s *TaskStore) SubmitTask(ctx context.Context, workspaceID, projectID, task
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, targetStatus, req.ResultSummaryMD, req.ArtifactRefs).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -740,11 +753,13 @@ func (s *TaskStore) CancelTask(ctx context.Context, workspaceID, projectID, task
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -811,11 +826,13 @@ func (s *TaskStore) ApproveTask(ctx context.Context, workspaceID, projectID, tas
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID, req.Priority, approverAgentID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -880,11 +897,13 @@ func (s *TaskStore) RejectTask(ctx context.Context, workspaceID, projectID, task
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID, reason).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -959,11 +978,13 @@ func (s *TaskStore) ConvertTaskToEpic(ctx context.Context, workspaceID, projectI
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -1014,11 +1035,13 @@ func (s *TaskStore) AssignTask(ctx context.Context, workspaceID, projectID, task
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID, req.SetOwner, req.OwnerAgentID, req.SetReviewer, req.ReviewerAgentID).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -1057,6 +1080,7 @@ func (s *TaskStore) AssignTask(ctx context.Context, workspaceID, projectID, task
 }
 
 // ReopenTask transitions an in_review, done, or blocked task back to open for rework with a reason,
+// increments rework_count, auto-escalates to blocked + needs_human_attention after DefaultMaxReworkCycles,
 // and optionally reopens already-done or in_review downstream dependent tasks.
 func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, taskID uuid.UUID, actorAgentID *uuid.UUID, req domain.ReopenTaskRequest) (domain.Task, []uuid.UUID, error) {
 	tx, err := s.db.Write.Begin(ctx)
@@ -1066,9 +1090,10 @@ func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, task
 	defer tx.Rollback(ctx)
 
 	var status string
+	var currentRework int
 	err = tx.QueryRow(ctx, `
-		SELECT status FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
-	`, taskID, projectID).Scan(&status)
+		SELECT status, rework_count FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status, &currentRework)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Task{}, nil, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
@@ -1085,23 +1110,37 @@ func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, task
 
 	_, _ = tx.Exec(ctx, `UPDATE task_claims SET status = 'released', released_at = now() WHERE task_id = $1 AND status = 'active'`, taskID)
 
+	newReworkCount := currentRework + 1
+	autoEscalate := newReworkCount >= domain.DefaultMaxReworkCycles
+	targetStatus := domain.TaskStatusOpen
+	attentionReason := ""
+	if autoEscalate {
+		targetStatus = domain.TaskStatusBlocked
+		attentionReason = fmt.Sprintf("Auto-escalated after %d rework cycles: %s", newReworkCount, truncateReason(req.Reason, 180))
+	}
+
 	var t domain.Task
 	var reqCapsJSON []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE tasks SET
-			status = 'open',
+			status = $4,
 			rejection_reason = $3,
+			rework_count = $5,
+			needs_human_attention = CASE WHEN $6 THEN TRUE ELSE needs_human_attention END,
+			attention_reason = CASE WHEN $6 THEN $7 ELSE attention_reason END,
 			revision = revision + 1,
 			updated_at = now()
 		WHERE id = $1 AND project_id = $2
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
-	`, taskID, projectID, req.Reason).Scan(
+	`, taskID, projectID, req.Reason, targetStatus, newReworkCount, autoEscalate, attentionReason).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
@@ -1114,6 +1153,8 @@ func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, task
 			"task_id":           taskID,
 			"reason":            req.Reason,
 			"reopen_dependents": req.ReopenDependents,
+			"rework_count":      newReworkCount,
+			"auto_escalated":    autoEscalate,
 		})
 		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
 			WorkspaceID: &workspaceID,
@@ -1127,6 +1168,26 @@ func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, task
 		})
 		if err != nil {
 			return t, nil, err
+		}
+		if autoEscalate {
+			escPayload, _ := json.Marshal(map[string]any{
+				"task_id":      taskID,
+				"rework_count": newReworkCount,
+				"reason":       attentionReason,
+				"source":       "rework_limit",
+			})
+			if _, err := s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+				WorkspaceID: &workspaceID,
+				ProjectID:   &projectID,
+				TaskID:      &taskID,
+				AgentID:     actorAgentID,
+				EventType:   "task.escalated_to_human",
+				EntityType:  "task",
+				EntityID:    &taskID,
+				Payload:     escPayload,
+			}); err != nil {
+				return t, nil, err
+			}
 		}
 	}
 

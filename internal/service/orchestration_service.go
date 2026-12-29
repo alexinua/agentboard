@@ -380,7 +380,7 @@ func (s *OrchestrationService) CoordinateProject(ctx context.Context, ac *securi
 		return domain.CoordinateProjectResponse{}, err
 	}
 
-	existingTasks, err := s.tasks.ListTasks(ctx, projectID, "", false, 200)
+	existingTasks, err := s.tasks.ListTasks(ctx, projectID, "", false, false, 200)
 	if err != nil {
 		return domain.CoordinateProjectResponse{}, err
 	}

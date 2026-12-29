@@ -341,7 +341,7 @@ func registerTools(srv *mcp.Server, d Deps) {
 		if err != nil {
 			return toolError(err)
 		}
-		tasks, err := d.Tasks.ListTasks(ctx, ac, pid, in.Status, in.AvailableOnly, in.Limit)
+		tasks, err := d.Tasks.ListTasks(ctx, ac, pid, in.Status, in.AvailableOnly, false, in.Limit)
 		if err != nil {
 			return toolError(err)
 		}

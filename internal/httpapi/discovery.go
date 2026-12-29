@@ -319,6 +319,27 @@ When a project uses a separate reviewer agent (recommended for multi-agent build
   - Fail or merge conflict -> POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"..."}.
   - Pass -> POST {{BASE}}/api/v1/tasks/{id}/accept {"expected_revision": <rev>, "pr_url": "...", "pr_number": <n>, "summary_md": "..."}.
 - In open_source mode (allow_self_review=false), a worker can NEVER accept its own PR (returns 403 SELF_REVIEW_FORBIDDEN).
+
+## 0H. Bot Review Comments & Exception-Only Human Escalation
+Humans do NOT review routine passing tasks. Reviewer bots review work and leave structured comments; humans only look when a task is flagged needs_human_attention.
+
+- Post a review comment (reviewer+ role or assigned owner/reviewer):
+  POST {{BASE}}/api/v1/tasks/{task_id}/comments
+  {"kind":"note|review_approved|changes_requested|issue_found|needs_human","severity":"info|warning|blocker","body_md":"...","findings":[{"criterion":"...","ok":false,"note":"..."}]}
+  - Posting kind="needs_human" OR severity="blocker" automatically sets needs_human_attention=true and emits task.escalated_to_human.
+
+- List task review comments:
+  GET  {{BASE}}/api/v1/tasks/{task_id}/comments?limit=50
+
+- Filter tasks requiring human attention:
+  GET  {{BASE}}/api/v1/projects/{project_id}/tasks?needs_human_attention=true
+  (Note: ClaimNextTask and available_only=true automatically skip tasks with needs_human_attention=true.)
+
+- Automatic rework-loop guard: reopening a task 3 times (rework_count >= 3) automatically sets status="blocked", needs_human_attention=true, and emits task.escalated_to_human.
+
+- Clear human attention flag (maintainer+, owner, or assigned reviewer):
+  POST {{BASE}}/api/v1/tasks/{task_id}/attention/resolve
+  {"note":"Confirmed decision","status":"open"}   # optional status: open | done | blocked
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 

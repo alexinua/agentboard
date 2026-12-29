@@ -24,10 +24,32 @@ export type SchedulerState = components['schemas']['SchedulerState'];
 export type SkillSummaryView = components['schemas']['SkillSummaryView'];
 export type SkillVersionView = components['schemas']['SkillVersionView'];
 export type TaskKind = 'epic' | 'task' | 'subtask';
+export type TaskCommentKind =
+  | 'note'
+  | 'review_approved'
+  | 'changes_requested'
+  | 'issue_found'
+  | 'needs_human';
+export type TaskCommentSeverity = 'info' | 'warning' | 'blocker';
+export interface TaskComment {
+  id: string;
+  project_id: string;
+  task_id: string;
+  author_agent_id?: string;
+  author_user_id?: string;
+  kind: TaskCommentKind;
+  severity: TaskCommentSeverity;
+  body_md: string;
+  findings?: unknown[];
+  created_at: string;
+}
 export type Task = components['schemas']['Task'] & {
   task_kind?: TaskKind;
   owner_agent_id?: string;
   reviewer_agent_id?: string;
+  rework_count?: number;
+  needs_human_attention?: boolean;
+  attention_reason?: string;
 };
 export type User = components['schemas']['User'];
 export type Workspace = components['schemas']['Workspace'];
@@ -295,6 +317,29 @@ export const api = {
       `/api/v1/tasks/${taskId}/reopen`,
       { reason, reopen_dependents },
     ),
+  listTaskComments: (c: SessionCreds, taskId: string, limit = 50) =>
+    req<{ comments: TaskComment[] }>(c, 'GET', `/api/v1/tasks/${taskId}/comments?limit=${limit}`),
+  createTaskComment: (
+    c: SessionCreds,
+    taskId: string,
+    body: {
+      kind?: TaskCommentKind;
+      severity?: TaskCommentSeverity;
+      body_md: string;
+      findings?: unknown[];
+    },
+  ) =>
+    req<{ comment: TaskComment; escalated: boolean }>(
+      c,
+      'POST',
+      `/api/v1/tasks/${taskId}/comments`,
+      body,
+    ),
+  resolveTaskAttention: (
+    c: SessionCreds,
+    taskId: string,
+    body: { note?: string; status?: 'open' | 'done' | 'blocked' },
+  ) => req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/attention/resolve`, body),
 
   searchMemories: (
     c: SessionCreds,

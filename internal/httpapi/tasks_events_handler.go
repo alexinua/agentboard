@@ -48,8 +48,9 @@ func (h *TasksHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	status := r.URL.Query().Get("status")
 	avail := r.URL.Query().Get("available_only") == "true"
+	needsAttn := r.URL.Query().Get("needs_human_attention") == "true"
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, err := h.tasks.ListTasks(r.Context(), authOf(r), pid, status, avail, limit)
+	items, err := h.tasks.ListTasks(r.Context(), authOf(r), pid, status, avail, needsAttn, limit)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -163,6 +164,62 @@ func (h *TasksHandler) Reopen(w http.ResponseWriter, r *http.Request) {
 		"task":                t,
 		"reopened_dependents": deps,
 	})
+}
+
+func (h *TasksHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req domain.CreateTaskCommentRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	c, escalated, err := h.tasks.CreateTaskComment(r.Context(), authOf(r), id, req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"comment":   c,
+		"escalated": escalated,
+	})
+}
+
+func (h *TasksHandler) ListComments(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := h.tasks.ListTaskComments(r.Context(), authOf(r), id, limit)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"comments": items})
+}
+
+func (h *TasksHandler) ResolveAttention(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req domain.ResolveAttentionRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	t, err := h.tasks.ResolveTaskAttention(r.Context(), authOf(r), id, req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
 }
 
 func (h *TasksHandler) Claim(w http.ResponseWriter, r *http.Request) {

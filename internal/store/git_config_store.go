@@ -133,11 +133,13 @@ func (s *GitConfigStore) AcceptTask(ctx context.Context, workspaceID, projectID,
 		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			rework_count, needs_human_attention, attention_reason,
 			created_at, updated_at
 	`, taskID, projectID, req.SummaryMD, req.PRURL, req.PRNumber, req.PRBranch, req.MergeCommitSHA).Scan(
 		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.ReworkCount, &t.NeedsHumanAttention, &t.AttentionReason,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {

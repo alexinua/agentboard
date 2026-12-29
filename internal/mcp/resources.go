@@ -72,7 +72,7 @@ func registerResources(srv *mcp.Server, d Deps) {
 		if err != nil {
 			return nil, err
 		}
-		tasks, err := d.Tasks.ListTasks(ctx, ac, pid, "", false, 50)
+		tasks, err := d.Tasks.ListTasks(ctx, ac, pid, "", false, false, 50)
 		if err != nil {
 			return nil, err
 		}

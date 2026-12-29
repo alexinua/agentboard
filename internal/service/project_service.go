@@ -465,7 +465,7 @@ func (s *ProjectService) GetProjectContext(ctx context.Context, ac *security.Aut
 	if err != nil {
 		return domain.ProjectContext{}, err
 	}
-	tasks, err := s.tasks.ListTasks(ctx, p.ID, "", false, 20)
+	tasks, err := s.tasks.ListTasks(ctx, p.ID, "", false, false, 20)
 	if err != nil {
 		return domain.ProjectContext{}, err
 	}

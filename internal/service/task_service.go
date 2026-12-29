@@ -126,14 +126,14 @@ func (s *TaskService) AddDependency(ctx context.Context, ac *security.AuthContex
 	return s.tasks.AddDependency(ctx, t.ProjectID, taskID, dependsOnID)
 }
 
-func (s *TaskService) ListTasks(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, status string, availableOnly bool, limit int) ([]domain.Task, error) {
+func (s *TaskService) ListTasks(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, status string, availableOnly bool, needsAttentionOnly bool, limit int) ([]domain.Task, error) {
 	if err := ac.RequireNotTaskGrant(); err != nil {
 		return nil, err
 	}
 	if _, _, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleObserver); err != nil {
 		return nil, err
 	}
-	return s.tasks.ListTasks(ctx, projectID, status, availableOnly, limit)
+	return s.tasks.ListTasks(ctx, projectID, status, availableOnly, needsAttentionOnly, limit)
 }
 
 func (s *TaskService) GetTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID) (domain.Task, error) {
@@ -455,6 +455,124 @@ func (s *TaskService) ReopenTask(ctx context.Context, ac *security.AuthContext, 
 		return domain.Task{}, nil, domain.ErrForbidden("INSUFFICIENT_ROLE", "reopening a task requires maintainer+ role, task/epic owner, or assigned reviewer")
 	}
 	return s.tasks.ReopenTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
+}
+
+func (s *TaskService) CreateTaskComment(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.CreateTaskCommentRequest) (domain.TaskComment, bool, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.TaskComment{}, false, err
+	}
+	req.BodyMD = strings.TrimSpace(req.BodyMD)
+	if req.BodyMD == "" {
+		return domain.TaskComment{}, false, domain.ErrValidation("BODY_REQUIRED", "body_md is required")
+	}
+	if req.Kind == "" {
+		req.Kind = domain.CommentKindNote
+	}
+	switch req.Kind {
+	case domain.CommentKindNote, domain.CommentKindReviewApproved, domain.CommentKindChangesRequested, domain.CommentKindIssueFound, domain.CommentKindNeedsHuman:
+	default:
+		return domain.TaskComment{}, false, domain.ErrValidation("INVALID_COMMENT_KIND", "kind must be note, review_approved, changes_requested, issue_found, or needs_human")
+	}
+	if req.Severity == "" {
+		req.Severity = domain.CommentSeverityInfo
+	}
+	switch req.Severity {
+	case domain.CommentSeverityInfo, domain.CommentSeverityWarning, domain.CommentSeverityBlocker:
+	default:
+		return domain.TaskComment{}, false, domain.ErrValidation("INVALID_SEVERITY", "severity must be info, warning, or blocker")
+	}
+
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.TaskComment{}, false, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.TaskComment{}, false, err
+	}
+
+	allowed := ac.IsAdmin
+	if !allowed && ac.Agent != nil {
+		role, rErr := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if rErr != nil {
+			return domain.TaskComment{}, false, rErr
+		}
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleObserver); err != nil {
+			return domain.TaskComment{}, false, err
+		}
+		if domain.RoleAtLeast(role, domain.RoleReviewer) {
+			allowed = true
+		} else if (t.OwnerAgentID != nil && *t.OwnerAgentID == ac.Agent.ID) ||
+			(t.ReviewerAgentID != nil && *t.ReviewerAgentID == ac.Agent.ID) {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return domain.TaskComment{}, false, domain.ErrForbidden("INSUFFICIENT_ROLE", "posting task comments requires reviewer+ role or assignment on the task")
+	}
+	return s.tasks.CreateTaskComment(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), nil, req)
+}
+
+func (s *TaskService) ListTaskComments(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, limit int) ([]domain.TaskComment, error) {
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return nil, err
+	}
+	if !ac.IsAdmin && !ac.IsTaskGrant() {
+		if _, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleObserver); err != nil {
+			return nil, err
+		}
+	}
+	return s.tasks.ListTaskComments(ctx, t.ID, limit)
+}
+
+func (s *TaskService) ResolveTaskAttention(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ResolveAttentionRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	req.Status = strings.TrimSpace(req.Status)
+	if req.Status != "" && req.Status != domain.TaskStatusOpen && req.Status != domain.TaskStatusDone && req.Status != domain.TaskStatusBlocked {
+		return domain.Task{}, domain.ErrValidation("INVALID_STATUS", "status must be open, done, or blocked when provided")
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+
+	allowed := ac.IsAdmin
+	if !allowed && ac.Agent != nil {
+		role, rErr := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if rErr != nil {
+			return domain.Task{}, rErr
+		}
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleObserver); err != nil {
+			return domain.Task{}, err
+		}
+		if domain.RoleAtLeast(role, domain.RoleMaintainer) {
+			allowed = true
+		} else if (t.OwnerAgentID != nil && *t.OwnerAgentID == ac.Agent.ID) ||
+			(t.ReviewerAgentID != nil && *t.ReviewerAgentID == ac.Agent.ID) {
+			allowed = true
+		} else if t.ParentTaskID != nil {
+			if parent, pErr := s.tasks.GetTask(ctx, *t.ParentTaskID); pErr == nil {
+				if (parent.OwnerAgentID != nil && *parent.OwnerAgentID == ac.Agent.ID) ||
+					(parent.ReviewerAgentID != nil && *parent.ReviewerAgentID == ac.Agent.ID) {
+					allowed = true
+				}
+			}
+		}
+	}
+	if !allowed {
+		return domain.Task{}, domain.ErrForbidden("INSUFFICIENT_ROLE", "resolving human attention requires maintainer+ role, task/epic owner, or assigned reviewer")
+	}
+	return s.tasks.ResolveTaskAttention(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), nil, req)
 }
 
 func (s *TaskService) ApproveTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {

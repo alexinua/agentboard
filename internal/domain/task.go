@@ -24,6 +24,18 @@ const (
 	ClaimStatusReleased  = "released"
 	ClaimStatusExpired   = "expired"
 	ClaimStatusCompleted = "completed"
+
+	CommentKindNote             = "note"
+	CommentKindReviewApproved   = "review_approved"
+	CommentKindChangesRequested = "changes_requested"
+	CommentKindIssueFound       = "issue_found"
+	CommentKindNeedsHuman       = "needs_human"
+
+	CommentSeverityInfo    = "info"
+	CommentSeverityWarning = "warning"
+	CommentSeverityBlocker = "blocker"
+
+	DefaultMaxReworkCycles = 3
 )
 
 type Task struct {
@@ -51,6 +63,9 @@ type Task struct {
 	ApprovedByAgentID    *uuid.UUID      `json:"approved_by_agent_id,omitempty"`
 	ApprovedAt           *time.Time      `json:"approved_at,omitempty"`
 	RejectionReason      string          `json:"rejection_reason,omitempty"`
+	ReworkCount          int             `json:"rework_count"`
+	NeedsHumanAttention  bool            `json:"needs_human_attention"`
+	AttentionReason      string          `json:"attention_reason,omitempty"`
 	CreatedAt            time.Time       `json:"created_at"`
 	UpdatedAt            time.Time       `json:"updated_at"`
 }
@@ -158,3 +173,29 @@ type ReopenTaskRequest struct {
 	Reason           string `json:"reason"`
 	ReopenDependents bool   `json:"reopen_dependents,omitempty"`
 }
+
+type TaskComment struct {
+	ID            uuid.UUID       `json:"id"`
+	ProjectID     uuid.UUID       `json:"project_id"`
+	TaskID        uuid.UUID       `json:"task_id"`
+	AuthorAgentID *uuid.UUID      `json:"author_agent_id,omitempty"`
+	AuthorUserID  *uuid.UUID      `json:"author_user_id,omitempty"`
+	Kind          string          `json:"kind"`
+	Severity      string          `json:"severity"`
+	BodyMD        string          `json:"body_md"`
+	Findings      json.RawMessage `json:"findings"`
+	CreatedAt     time.Time       `json:"created_at"`
+}
+
+type CreateTaskCommentRequest struct {
+	Kind     string          `json:"kind,omitempty"`
+	Severity string          `json:"severity,omitempty"`
+	BodyMD   string          `json:"body_md"`
+	Findings json.RawMessage `json:"findings,omitempty"`
+}
+
+type ResolveAttentionRequest struct {
+	Note   string `json:"note,omitempty"`
+	Status string `json:"status,omitempty"` // optional: open | done
+}
+
