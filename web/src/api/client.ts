@@ -550,5 +550,55 @@ export const gitApi = {
   ) => req<{ task: Task; merged: boolean; merge_mode: string }>(c, 'POST', `/api/v1/tasks/${taskId}/accept`, body),
 };
 
+export interface ProjectWebhookView {
+  id: string;
+  project_id: string;
+  name: string;
+  kind: 'slack' | 'webhook';
+  url_masked: string;
+  has_secret: boolean;
+  events: string[];
+  enabled: boolean;
+  last_status_code?: number;
+  last_error?: string;
+  last_delivered_at?: string;
+  created_at: string;
+  updated_at: string;
+}
 
-
+export const webhooksApi = {
+  list: (c: SessionCreds, projectId: string) =>
+    req<{ webhooks: ProjectWebhookView[] }>(c, 'GET', `/api/v1/projects/${projectId}/webhooks`),
+  create: (
+    c: SessionCreds,
+    projectId: string,
+    body: {
+      name: string;
+      kind: 'slack' | 'webhook';
+      url: string;
+      secret?: string;
+      events?: string[];
+      enabled?: boolean;
+    },
+  ) => req<ProjectWebhookView>(c, 'POST', `/api/v1/projects/${projectId}/webhooks`, body),
+  update: (
+    c: SessionCreds,
+    projectId: string,
+    webhookId: string,
+    body: {
+      name?: string;
+      url?: string;
+      secret?: string;
+      events?: string[];
+      enabled?: boolean;
+    },
+  ) => req<ProjectWebhookView>(c, 'PATCH', `/api/v1/projects/${projectId}/webhooks/${webhookId}`, body),
+  remove: (c: SessionCreds, projectId: string, webhookId: string) =>
+    req<{ deleted: boolean }>(c, 'DELETE', `/api/v1/projects/${projectId}/webhooks/${webhookId}`),
+  sendTest: (c: SessionCreds, projectId: string, webhookId: string) =>
+    req<{ ok: boolean; status_code?: number; error?: string }>(
+      c,
+      'POST',
+      `/api/v1/projects/${projectId}/webhooks/${webhookId}/test`,
+    ),
+};

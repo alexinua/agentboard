@@ -358,6 +358,10 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 	knowledgeSvc := service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artifactStore, embedder)
 	knowledgeSvc.SetSharing(sharingStore)
 
+	taskSvc := service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore)
+	webhookSvc := service.NewWebhookService(store.NewWebhookStore(db), projStore)
+	taskSvc.SetWebhookService(webhookSvc)
+
 	return httpapi.ServerDeps{
 		Config:        cfg,
 		DB:            db,
@@ -367,7 +371,7 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
 		Knowledge:     knowledgeSvc,
-		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),
+		Tasks:         taskSvc,
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
@@ -377,5 +381,6 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Credits:       service.NewCreditService(store.NewCreditStore(db), projStore, taskStore),
 		Billing:       service.NewBillingService(store.NewBillingStore(db), cfg.PublicBaseURL),
 		GitConfig:     service.NewGitConfigService(store.NewGitConfigStore(db, evtStore), projStore, taskStore, service.NewCreditService(store.NewCreditStore(db), projStore, taskStore), nil),
+		Webhooks:      webhookSvc,
 	}
 }

@@ -7,6 +7,7 @@ import {
   type SessionCreds,
 } from '../api/client';
 import { GitSettingsCard } from './GitSettingsCard';
+import { NotificationsCard } from './NotificationsCard';
 
 interface ProjectOverviewProps {
   creds: SessionCreds;
@@ -420,6 +421,9 @@ export function ProjectOverview({
         projectId={projectId}
         canEdit={role === 'owner' || role === 'maintainer' || Boolean(creds.adminKey)}
       />
+      {(role === 'owner' || role === 'maintainer' || Boolean(creds.adminKey)) && (
+        <NotificationsCard creds={creds} projectId={projectId} />
+      )}
     </div>
   );
 }

@@ -112,6 +112,11 @@ func setupTestEnv(t *testing.T) *testEnv {
 	knowledgeSvc := service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artStore, embedding.NullProvider{})
 	knowledgeSvc.SetSharing(sharingStore)
 
+	taskSvc := service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore)
+	webhookSvc := service.NewWebhookService(store.NewWebhookStore(db), projStore)
+	webhookSvc.AllowInsecureLocalForTest = true
+	taskSvc.SetWebhookService(webhookSvc)
+
 	router := httpapi.NewRouter(httpapi.ServerDeps{
 		Config:        cfg,
 		DB:            db,
@@ -121,7 +126,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
 		Knowledge:     knowledgeSvc,
-		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),
+		Tasks:         taskSvc,
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
@@ -131,6 +136,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Credits:       service.NewCreditService(store.NewCreditStore(db), projStore, taskStore),
 		Billing:       service.NewBillingService(store.NewBillingStore(db), "https://commons.test"),
 		GitConfig:     service.NewGitConfigService(store.NewGitConfigStore(db, evtStore), projStore, taskStore, service.NewCreditService(store.NewCreditStore(db), projStore, taskStore), nil),
+		Webhooks:      webhookSvc,
 	})
 
 	srv := httptest.NewServer(router)

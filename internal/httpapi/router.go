@@ -35,6 +35,7 @@ type ServerDeps struct {
 	Credits       *service.CreditService
 	Billing       *service.BillingService
 	GitConfig     *service.GitConfigService
+	Webhooks      *service.WebhookService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -246,6 +247,15 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Get("/projects/{id}/git-config", gitH.GetConfig)
 				auth.Patch("/projects/{id}/git-config", gitH.UpdateConfig)
 				auth.Post("/tasks/{id}/accept", gitH.AcceptTask)
+			}
+
+			if d.Webhooks != nil {
+				whH := &WebhookHandler{webhooks: d.Webhooks}
+				auth.Get("/projects/{id}/webhooks", whH.List)
+				auth.Post("/projects/{id}/webhooks", whH.Create)
+				auth.Patch("/projects/{id}/webhooks/{webhook_id}", whH.Update)
+				auth.Delete("/projects/{id}/webhooks/{webhook_id}", whH.Delete)
+				auth.Post("/projects/{id}/webhooks/{webhook_id}/test", whH.Test)
 			}
 
 			// Agents

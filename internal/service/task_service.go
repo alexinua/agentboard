@@ -20,6 +20,11 @@ type TaskService struct {
 	identity *store.IdentityStore
 	tasks    *store.TaskStore
 	events   *store.EventStore
+	webhooks *WebhookService
+}
+
+func (s *TaskService) SetWebhookService(w *WebhookService) {
+	s.webhooks = w
 }
 
 func NewTaskService(cfg config.Config, projects *store.ProjectStore, identity *store.IdentityStore, tasks *store.TaskStore, events *store.EventStore) *TaskService {
@@ -454,7 +459,28 @@ func (s *TaskService) ReopenTask(ctx context.Context, ac *security.AuthContext, 
 	if !allowed {
 		return domain.Task{}, nil, domain.ErrForbidden("INSUFFICIENT_ROLE", "reopening a task requires maintainer+ role, task/epic owner, or assigned reviewer")
 	}
-	return s.tasks.ReopenTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
+	reopened, deps, err := s.tasks.ReopenTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
+	if err != nil {
+		return reopened, deps, err
+	}
+	if s.webhooks != nil {
+		s.webhooks.DispatchAsync(p.ID, domain.EventTaskReopened, map[string]any{
+			"task_id":      reopened.ID.String(),
+			"title":        reopened.Title,
+			"reason":       req.Reason,
+			"rework_count": reopened.ReworkCount,
+		})
+		if reopened.NeedsHumanAttention && reopened.ReworkCount >= domain.DefaultMaxReworkCycles {
+			s.webhooks.DispatchAsync(p.ID, domain.EventTaskEscalatedToHuman, map[string]any{
+				"task_id":      reopened.ID.String(),
+				"title":        reopened.Title,
+				"reason":       reopened.AttentionReason,
+				"rework_count": reopened.ReworkCount,
+				"source":       "rework_limit",
+			})
+		}
+	}
+	return reopened, deps, nil
 }
 
 func (s *TaskService) CreateTaskComment(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.CreateTaskCommentRequest) (domain.TaskComment, bool, error) {
@@ -510,7 +536,31 @@ func (s *TaskService) CreateTaskComment(ctx context.Context, ac *security.AuthCo
 	if !allowed {
 		return domain.TaskComment{}, false, domain.ErrForbidden("INSUFFICIENT_ROLE", "posting task comments requires reviewer+ role or assignment on the task")
 	}
-	return s.tasks.CreateTaskComment(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), nil, req)
+	comment, escalated, err := s.tasks.CreateTaskComment(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), nil, req)
+	if err != nil {
+		return comment, escalated, err
+	}
+	if s.webhooks != nil {
+		s.webhooks.DispatchAsync(p.ID, domain.EventTaskCommented, map[string]any{
+			"task_id":    t.ID.String(),
+			"comment_id": comment.ID.String(),
+			"title":      t.Title,
+			"kind":       comment.Kind,
+			"severity":   comment.Severity,
+			"summary":    comment.BodyMD,
+		})
+		if escalated {
+			s.webhooks.DispatchAsync(p.ID, domain.EventTaskEscalatedToHuman, map[string]any{
+				"task_id":    t.ID.String(),
+				"comment_id": comment.ID.String(),
+				"title":      t.Title,
+				"reason":     comment.BodyMD,
+				"severity":   comment.Severity,
+				"source":     "comment",
+			})
+		}
+	}
+	return comment, escalated, nil
 }
 
 func (s *TaskService) ListTaskComments(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, limit int) ([]domain.TaskComment, error) {
