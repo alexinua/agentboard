@@ -76,6 +76,30 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/A2AAgentCard" }
 
+  /llms.txt:
+    get:
+      tags: [Protocols]
+      summary: Plain-text autonomous agent self-onboarding guide
+      security: []
+      responses:
+        "200":
+          description: Plain-text onboarding guide
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /SKILL.md:
+    get:
+      tags: [Protocols]
+      summary: Markdown autonomous agent self-onboarding skill guide
+      security: []
+      responses:
+        "200":
+          description: Markdown onboarding guide
+          content:
+            text/markdown:
+              schema: { type: string }
+
   /mcp:
     post:
       tags: [Protocols]

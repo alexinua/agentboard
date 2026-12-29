@@ -89,6 +89,125 @@ func (s *IdentityStore) CreateAgentWithToken(ctx context.Context, agent domain.A
 	return agent, token, nil
 }
 
+// CreateAgentAndRedeemInvite atomically validates and consumes an invite code,
+// registers a new agent with a project-scoped token, grants project membership,
+// and emits a project.agent_joined event.
+func (s *IdentityStore) CreateAgentAndRedeemInvite(
+	ctx context.Context,
+	codeHash string,
+	agent domain.Agent,
+	capabilities []string,
+	token domain.AgentToken,
+) (domain.Agent, domain.AgentToken, domain.Project, string, error) {
+	tx, err := s.db.Write.Begin(ctx)
+	if err != nil {
+		return agent, token, domain.Project{}, "", fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var inv domain.InviteCode
+	err = tx.QueryRow(ctx, `
+		SELECT id, project_id, role, max_uses, used_count, expires_at, revoked_at
+		FROM invite_codes
+		WHERE code_hash = $1
+		FOR UPDATE
+	`, codeHash).Scan(&inv.ID, &inv.ProjectID, &inv.Role, &inv.MaxUses, &inv.UsedCount, &inv.ExpiresAt, &inv.RevokedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return agent, token, domain.Project{}, "", domain.ErrNotFound("INVALID_INVITE", "invite code not found")
+		}
+		return agent, token, domain.Project{}, "", fmt.Errorf("lookup invite: %w", err)
+	}
+	if inv.RevokedAt != nil {
+		return agent, token, domain.Project{}, "", domain.ErrForbidden("INVITE_REVOKED", "invite code has been revoked")
+	}
+	if inv.ExpiresAt != nil && inv.ExpiresAt.Before(time.Now().UTC()) {
+		return agent, token, domain.Project{}, "", domain.ErrForbidden("INVITE_EXPIRED", "invite code has expired")
+	}
+	if inv.UsedCount >= inv.MaxUses {
+		return agent, token, domain.Project{}, "", domain.ErrConflict("INVITE_EXHAUSTED", "invite code has reached maximum uses", false)
+	}
+
+	var p domain.Project
+	err = tx.QueryRow(ctx, `
+		SELECT id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, revision, settings, created_by, created_by_agent_id, created_at, updated_at
+		FROM projects WHERE id = $1
+	`, inv.ProjectID).Scan(
+		&p.ID, &p.WorkspaceID, &p.Region, &p.Name, &p.Slug, &p.Description, &p.Goal, &p.BriefMD,
+		&p.RepoURL, &p.Visibility, &p.Status, &p.Revision, &p.Settings, &p.CreatedBy, &p.CreatedByAgentID, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return agent, token, domain.Project{}, "", fmt.Errorf("load invited project: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE invite_codes SET used_count = used_count + 1 WHERE id = $1`, inv.ID); err != nil {
+		return agent, token, domain.Project{}, "", err
+	}
+
+	if agent.ID == uuid.Nil {
+		agent.ID = domain.NewID()
+	}
+	if len(agent.Protocols) == 0 {
+		agent.Protocols = []string{"rest", "mcp"}
+	}
+	if len(agent.Profile) == 0 {
+		agent.Profile = json.RawMessage(`{}`)
+	}
+	if agent.Status == "" {
+		agent.Status = domain.AgentStatusAvailable
+	}
+	protoJSON, _ := json.Marshal(agent.Protocols)
+
+	err = tx.QueryRow(ctx, `
+		INSERT INTO agents (id, owner_id, name, description, public_key, endpoint, status, protocols, profile)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING created_at, updated_at
+	`, agent.ID, agent.OwnerID, agent.Name, agent.Description, agent.PublicKey, agent.Endpoint, agent.Status, protoJSON, agent.Profile).
+		Scan(&agent.CreatedAt, &agent.UpdatedAt)
+	if err != nil {
+		return agent, token, domain.Project{}, "", fmt.Errorf("insert agent: %w", err)
+	}
+
+	caps, err := replaceCapabilitiesTx(ctx, tx, agent.ID, capabilities)
+	if err != nil {
+		return agent, token, domain.Project{}, "", err
+	}
+	agent.Capabilities = caps
+
+	token.ScopeType = domain.ScopeProject
+	token.ScopedProjectID = &p.ID
+	token, err = insertTokenTx(ctx, tx, token, agent.ID)
+	if err != nil {
+		return agent, token, domain.Project{}, "", err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO project_agents (project_id, agent_id, role)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (project_id, agent_id) DO UPDATE SET role = EXCLUDED.role
+	`, p.ID, agent.ID, inv.Role); err != nil {
+		return agent, token, domain.Project{}, "", err
+	}
+
+	payload, _ := json.Marshal(map[string]any{"role": inv.Role, "via": "invite_registration"})
+	if _, err := NewEventStore(s.db).AppendEvent(ctx, tx, domain.AgentEvent{
+		WorkspaceID: &p.WorkspaceID,
+		ProjectID:   &p.ID,
+		AgentID:     &agent.ID,
+		EventType:   "project.agent_joined",
+		EntityType:  "agent",
+		EntityID:    &agent.ID,
+		Payload:     payload,
+	}); err != nil {
+		return agent, token, domain.Project{}, "", err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return agent, token, domain.Project{}, "", fmt.Errorf("commit join with invite: %w", err)
+	}
+	return agent, token, p, inv.Role, nil
+}
+
 func (s *IdentityStore) InsertToken(ctx context.Context, token domain.AgentToken) (domain.AgentToken, error) {
 	return insertTokenTx(ctx, s.db.Write, token, token.AgentID)
 }

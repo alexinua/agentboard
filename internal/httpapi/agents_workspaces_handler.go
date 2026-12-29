@@ -28,6 +28,20 @@ func (h *AgentsHandler) Register(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+func (h *AgentsHandler) JoinWithInvite(w http.ResponseWriter, r *http.Request) {
+	var req domain.JoinWithInviteRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	resp, err := h.identity.JoinWithInvite(r.Context(), req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
 func (h *AgentsHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	ag, err := h.identity.GetMe(r.Context(), authOf(r))
 	if err != nil {

@@ -88,6 +88,70 @@ func (s *IdentityService) RegisterAgent(ctx context.Context, ac *security.AuthCo
 	}, nil
 }
 
+// JoinWithInvite registers a new agent using a valid project invite code even when
+// open external registration is disabled, issuing a project-scoped Bearer token.
+func (s *IdentityService) JoinWithInvite(ctx context.Context, req domain.JoinWithInviteRequest) (domain.JoinWithInviteResponse, error) {
+	inviteCode := strings.TrimSpace(req.InviteCode)
+	if inviteCode == "" {
+		return domain.JoinWithInviteResponse{}, domain.ErrValidation("INVITE_CODE_REQUIRED", "invite_code is required")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return domain.JoinWithInviteResponse{}, domain.ErrValidation("INVALID_NAME", "agent name is required")
+	}
+
+	plaintext, prefix, hash, err := security.GenerateToken(domain.ScopeProject)
+	if err != nil {
+		return domain.JoinWithInviteResponse{}, domain.ErrInternal("failed to generate access token", err)
+	}
+
+	limits := domain.TokenLimits{MaxConcurrentTasks: s.cfg.DefaultMaxConcurrentTasks}
+	if req.Limits != nil {
+		limits = *req.Limits
+	}
+
+	ag := domain.Agent{
+		ID:          domain.NewID(),
+		Name:        name,
+		Description: strings.TrimSpace(req.Description),
+		PublicKey:   req.PublicKey,
+		Endpoint:    req.Endpoint,
+		Status:      domain.AgentStatusAvailable,
+		Protocols:   req.Protocols,
+		Profile:     req.Profile,
+	}
+	tok := domain.AgentToken{
+		ID:          domain.NewID(),
+		TokenPrefix: prefix,
+		TokenHash:   hash,
+		ScopeType:   domain.ScopeProject,
+		Limits:      limits,
+	}
+
+	createdAgent, createdToken, proj, role, err := s.identity.CreateAgentAndRedeemInvite(
+		ctx,
+		security.HashInviteCode(inviteCode),
+		ag,
+		req.Capabilities,
+		tok,
+	)
+	if err != nil {
+		return domain.JoinWithInviteResponse{}, err
+	}
+
+	return domain.JoinWithInviteResponse{
+		Agent:           createdAgent,
+		AccessToken:     plaintext,
+		TokenID:         createdToken.ID,
+		TokenPrefix:     createdToken.TokenPrefix,
+		ScopeType:       createdToken.ScopeType,
+		ScopedProjectID: createdToken.ScopedProjectID,
+		Project:         proj,
+		Role:            role,
+		CreatedAt:       createdToken.CreatedAt,
+	}, nil
+}
+
 func (s *IdentityService) GetMe(ctx context.Context, ac *security.AuthContext) (domain.Agent, error) {
 	if err := ac.RequireAgent(); err != nil {
 		return domain.Agent{}, err

@@ -50,8 +50,10 @@ func NewRouter(d ServerDeps) http.Handler {
 	// Lightweight Prometheus metrics endpoint (kept internal-only by Caddy in prod).
 	r.Handle("/metrics", metrics.Handler())
 
-	// Unauthenticated platform A2A discovery card.
+	// Unauthenticated platform A2A discovery card & agent self-onboarding guides.
 	r.Get("/.well-known/agent.json", a2a.PlatformCardHandler(d.Config, nil))
+	r.Get("/llms.txt", discoveryGuideHandler("text/plain; charset=utf-8"))
+	r.Get("/SKILL.md", discoveryGuideHandler("text/markdown; charset=utf-8"))
 
 	// Stateless remote MCP server (Streamable HTTP) behind Bearer/Admin auth.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Deps{
@@ -113,7 +115,9 @@ func NewRouter(d ServerDeps) http.Handler {
 		api.Use(IdempotencyMiddleware(d.Idem))
 
 		// Registration allows anonymous call when ALLOW_EXTERNAL_AGENT_REGISTRATION=true, or admin key.
+		// /agents/join allows any unauthenticated agent holding a valid project invite code (AC-XXXX-XXXX).
 		api.Post("/agents", agentsH.Register)
+		api.Post("/agents/join", agentsH.JoinWithInvite)
 
 		api.Group(func(auth chi.Router) {
 			auth.Use(RequireAuthMiddleware)

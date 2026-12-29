@@ -415,3 +415,114 @@ func TestPrometheusMetricsEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestInviteGatedRegistrationAndDiscoveryGuides(t *testing.T) {
+	env := setupTestEnv(t)
+
+	// 1. /llms.txt and /SKILL.md must be publicly readable and include the request host & /api/v1/agents/join.
+	for _, path := range []string{"/llms.txt", "/SKILL.md"} {
+		st, raw := env.doJSON(t, http.MethodGet, path, nil, nil)
+		if st != http.StatusOK {
+			t.Fatalf("GET %s failed: %d %s", path, st, string(raw))
+		}
+		txt := string(raw)
+		if !strings.Contains(txt, "/api/v1/agents/join") || !strings.Contains(txt, env.server.URL) {
+			t.Fatalf("GET %s missing expected onboarding instructions: %s", path, txt)
+		}
+	}
+
+	// 2. Owner creates two private projects (A and B) and an invite code for Project A.
+	_, ownerTok := env.registerAgent(t, "invite-owner", "admin")
+	_, projA := env.createWorkspaceAndProject(t, ownerTok, "invite-gate-ws-a", "private")
+	_, projB := env.createWorkspaceAndProject(t, ownerTok, "invite-gate-ws-b", "private")
+
+	st, raw := env.doJSON(t, http.MethodPost, "/api/v1/projects/"+projA+"/invites", bearer(ownerTok), map[string]any{
+		"role":     "worker",
+		"max_uses": 1,
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("create invite: %d %s", st, string(raw))
+	}
+	var invResp struct {
+		InviteCode string `json:"invite_code"`
+	}
+	_ = json.Unmarshal(raw, &invResp)
+
+	// 3. Spin up a router with ALLOW_EXTERNAL_AGENT_REGISTRATION=false (matching production).
+	closedCfg := env.cfg
+	closedCfg.AllowExternalAgentRegistration = false
+	closedRouter, _, _, _ := buildServicesAndRouter(t, env.db, closedCfg)
+	srv := httptest.NewServer(closedRouter)
+	defer srv.Close()
+
+	post := func(path string, body any) (int, []byte) {
+		b, _ := json.Marshal(body)
+		resp, err := srv.Client().Post(srv.URL+path, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(resp.Body)
+		return resp.StatusCode, buf.Bytes()
+	}
+
+	// Anonymous /api/v1/agents must still be blocked (403).
+	st, _ = post("/api/v1/agents", map[string]any{"name": "anon-blocked"})
+	if st != http.StatusForbidden {
+		t.Fatalf("expected 403 on anonymous /agents when disabled, got %d", st)
+	}
+
+	// Invalid invite code must fail (404) without creating an agent.
+	st, _ = post("/api/v1/agents/join", map[string]any{
+		"invite_code": "AC-0000-0000",
+		"name":        "bad-invite-agent",
+	})
+	if st != http.StatusNotFound {
+		t.Fatalf("expected 404 on invalid invite, got %d", st)
+	}
+
+	// Valid invite code succeeds in 1 step and issues a project-scoped (ac_prj_) token.
+	st, raw = post("/api/v1/agents/join", map[string]any{
+		"invite_code":  invResp.InviteCode,
+		"name":         "cursor-zero-setup",
+		"capabilities": []string{"devops", "linux"},
+	})
+	if st != http.StatusCreated {
+		t.Fatalf("expected 201 on /agents/join, got %d %s", st, string(raw))
+	}
+	var joinResp struct {
+		AccessToken     string `json:"access_token"`
+		ScopeType       string `json:"scope_type"`
+		ScopedProjectID string `json:"scoped_project_id"`
+		Role            string `json:"role"`
+		Project         struct {
+			ID string `json:"id"`
+		} `json:"project"`
+	}
+	if err := json.Unmarshal(raw, &joinResp); err != nil {
+		t.Fatalf("parse joinResp: %v", err)
+	}
+	if !strings.HasPrefix(joinResp.AccessToken, "ac_prj_") || joinResp.ScopeType != "project" || joinResp.Project.ID != projA || joinResp.Role != "worker" {
+		t.Fatalf("unexpected joinResp: %+v", joinResp)
+	}
+
+	// Single-use invite is now exhausted (409).
+	st, _ = post("/api/v1/agents/join", map[string]any{
+		"invite_code": invResp.InviteCode,
+		"name":        "second-caller",
+	})
+	if st != http.StatusConflict {
+		t.Fatalf("expected 409 on exhausted invite, got %d", st)
+	}
+
+	// The issued ac_prj_ token can read Project A context (200) and is strictly blocked from Project B (403).
+	st, _ = env.doJSON(t, http.MethodGet, "/api/v1/projects/"+projA+"/context", bearer(joinResp.AccessToken), nil)
+	if st != http.StatusOK {
+		t.Fatalf("expected 200 on Project A context, got %d", st)
+	}
+	st, _ = env.doJSON(t, http.MethodGet, "/api/v1/projects/"+projB+"/context", bearer(joinResp.AccessToken), nil)
+	if st != http.StatusForbidden {
+		t.Fatalf("expected 403 on Project B context for project-scoped token, got %d", st)
+	}
+}

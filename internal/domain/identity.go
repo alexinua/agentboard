@@ -104,6 +104,30 @@ type RegisterAgentResponse struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type JoinWithInviteRequest struct {
+	InviteCode   string          `json:"invite_code"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description,omitempty"`
+	PublicKey    *string         `json:"public_key,omitempty"`
+	Endpoint     *string         `json:"endpoint,omitempty"`
+	Protocols    []string        `json:"protocols,omitempty"`
+	Capabilities []string        `json:"capabilities,omitempty"`
+	Profile      json.RawMessage `json:"profile,omitempty"`
+	Limits       *TokenLimits    `json:"limits,omitempty"`
+}
+
+type JoinWithInviteResponse struct {
+	Agent           Agent      `json:"agent"`
+	AccessToken     string     `json:"access_token"`
+	TokenID         uuid.UUID  `json:"token_id"`
+	TokenPrefix     string     `json:"token_prefix"`
+	ScopeType       string     `json:"scope_type"`
+	ScopedProjectID *uuid.UUID `json:"scoped_project_id,omitempty"`
+	Project         Project    `json:"project"`
+	Role            string     `json:"role"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
 type UpdateAgentRequest struct {
 	Name         *string         `json:"name,omitempty"`
 	Description  *string         `json:"description,omitempty"`
