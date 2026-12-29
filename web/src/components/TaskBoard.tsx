@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, type SessionCreds, type Task } from '../api/client';
+import { api, ApiError, type SessionCreds, type Task, type TaskKind } from '../api/client';
 
 interface TaskBoardProps {
   creds: SessionCreds;
@@ -24,16 +24,38 @@ function formatLease(expiresAt?: string, nowMs = Date.now()): string {
   return `${m}m ${s.toString().padStart(2, '0')}s`;
 }
 
+function kindOf(t: Task): TaskKind {
+  return t.task_kind ?? 'task';
+}
+
+function KindBadge({ kind }: { kind: TaskKind }) {
+  if (kind === 'epic') return <span className="badge badge-warn">EPIC</span>;
+  if (kind === 'subtask') return <span className="badge badge-neutral">SUBTASK</span>;
+  return null;
+}
+
+function statusBadge(status: Task['status']): string {
+  if (status === 'done') return 'badge-verified';
+  if (status === 'claimed' || status === 'in_review') return 'badge-info';
+  if (status === 'pending_approval' || status === 'blocked') return 'badge-warn';
+  if (status === 'cancelled') return 'badge-danger';
+  return 'badge-neutral';
+}
+
 export function TaskBoard({ creds, projectId }: TaskBoardProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [mode, setMode] = useState<'board' | 'tree'>('board');
   const [nowMs, setNowMs] = useState(Date.now());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
   const [showNew, setShowNew] = useState(false);
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const [caps, setCaps] = useState('');
   const [priority, setPriority] = useState(50);
+  const [taskKind, setTaskKind] = useState<TaskKind>('task');
+  const [parentTaskId, setParentTaskId] = useState('');
 
   const load = async () => {
     setError('');
@@ -54,6 +76,16 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
     return () => clearInterval(id);
   }, []);
 
+  const openCreateModal = (kind: TaskKind = 'task', parentId = '') => {
+    setTaskKind(kind);
+    setParentTaskId(parentId);
+    setTitle('');
+    setDesc('');
+    setCaps('');
+    setPriority(kind === 'epic' ? 80 : 50);
+    setShowNew(true);
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -62,6 +94,8 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
       await api.createTask(creds, projectId, {
         title: title.trim(),
         description_md: desc.trim(),
+        task_kind: taskKind,
+        parent_task_id: parentTaskId || undefined,
         required_capabilities: caps
           .split(',')
           .map((s) => s.trim())
@@ -71,8 +105,9 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
       setTitle('');
       setDesc('');
       setCaps('');
+      setParentTaskId('');
       setShowNew(false);
-      setNotice('Task created.');
+      setNotice(`${taskKind.charAt(0).toUpperCase() + taskKind.slice(1)} created.`);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Create task failed.');
@@ -129,16 +164,152 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
     }
   };
 
+  const handleConvertToEpic = async (taskId: string) => {
+    setError('');
+    setNotice('');
+    try {
+      await api.convertTaskToEpic(creds, taskId);
+      setNotice('Task converted to Epic. You can now add tasks or subtasks under it.');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Convert to epic failed.');
+    }
+  };
+
+  const canConvertToEpic = (t: Task) =>
+    kindOf(t) === 'task' &&
+    !t.active_claim &&
+    t.status !== 'done' &&
+    t.status !== 'cancelled';
+
+  const childrenByParent = new Map<string, Task[]>();
+  for (const t of tasks) {
+    if (!t.parent_task_id) continue;
+    const list = childrenByParent.get(t.parent_task_id) ?? [];
+    list.push(t);
+    childrenByParent.set(t.parent_task_id, list);
+  }
+  const taskIdSet = new Set(tasks.map((t) => t.id));
+  const topLevelEpics = tasks.filter(
+    (t) => kindOf(t) === 'epic' && (!t.parent_task_id || !taskIdSet.has(t.parent_task_id)),
+  );
+  const topLevelTasks = tasks.filter(
+    (t) => kindOf(t) !== 'epic' && (!t.parent_task_id || !taskIdSet.has(t.parent_task_id)),
+  );
+
+  const parentCandidates = tasks.filter(
+    (t) => t.status !== 'cancelled' && (taskKind === 'subtask' ? kindOf(t) !== 'subtask' : kindOf(t) === 'epic'),
+  );
+
+  const renderTreeNode = (t: Task, depth: number) => {
+    const k = kindOf(t);
+    const kids = childrenByParent.get(t.id) ?? [];
+    const doneKids = kids.filter((c) => c.status === 'done').length;
+
+    return (
+      <div
+        key={t.id}
+        className="panel"
+        style={{
+          marginLeft: depth * 22,
+          padding: 12,
+          marginTop: depth === 0 ? 0 : 8,
+          borderLeft: k === 'epic' ? '3px solid var(--status-warn)' : undefined,
+        }}
+      >
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="chip-row" style={{ alignItems: 'center' }}>
+            <KindBadge kind={k} />
+            <span className="task-title" style={{ margin: 0 }}>{t.title}</span>
+            <span className={`badge ${statusBadge(t.status)}`}>{t.status}</span>
+            {kids.length > 0 && (
+              <span className="chip">{doneKids}/{kids.length} done</span>
+            )}
+          </div>
+          <div className="inline-row" style={{ gap: 6 }}>
+            {k === 'epic' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openCreateModal('task', t.id)}
+              >
+                + Task
+              </button>
+            )}
+            {k === 'task' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openCreateModal('subtask', t.id)}
+              >
+                + Subtask
+              </button>
+            )}
+            {canConvertToEpic(t) && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleConvertToEpic(t.id)}
+              >
+                Make Epic
+              </button>
+            )}
+            {t.status === 'pending_approval' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleApprove(t.id)}
+              >
+                Approve
+              </button>
+            )}
+          </div>
+        </div>
+        {(t.required_capabilities.length > 0 || (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
+          <div className="chip-row" style={{ marginTop: 6 }}>
+            {t.required_capabilities.map((c) => (
+              <span key={c} className="chip">{c}</span>
+            ))}
+            {t.depends_on_task_ids?.map((dep) => (
+              <span key={dep} className="chip">dep:{dep.slice(0, 6)}</span>
+            ))}
+          </div>
+        )}
+        {kids.length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            {kids.map((child) => renderTreeNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div>
       <header className="page-header">
         <div>
           <h1>Task Board</h1>
           <p className="page-desc">
-            Atomic leases with live countdowns, dependency tags, and human override controls.
+            Supports <code className="mono">epic → task → subtask</code> streams, atomic leases, and dependencies.
           </p>
         </div>
         <div className="inline-row">
+          <button
+            id="btn-view-board"
+            type="button"
+            className={`btn btn-sm ${mode === 'board' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setMode('board')}
+          >
+            Board
+          </button>
+          <button
+            id="btn-view-tree"
+            type="button"
+            className={`btn btn-sm ${mode === 'tree' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setMode('tree')}
+          >
+            Epics &amp; Tree
+          </button>
           <button
             id="btn-refresh-tasks"
             type="button"
@@ -148,10 +319,18 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
             Refresh
           </button>
           <button
+            id="btn-new-epic"
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => openCreateModal('epic')}
+          >
+            New Epic
+          </button>
+          <button
             id="btn-new-task"
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowNew(true)}
+            onClick={() => openCreateModal('task')}
           >
             New Task
           </button>
@@ -161,101 +340,158 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
       {error && <div className="alert alert-danger">{error}</div>}
       {notice && <div className="alert alert-ok">{notice}</div>}
 
-      <div className="kanban-grid">
-        {COLUMNS.map((col) => {
-          const items = tasks.filter((t) => t.status === col.key);
-          return (
-            <section key={col.key} className="kanban-col" aria-label={col.label}>
-              <div className="kanban-col-header">
-                <span>{col.label}</span>
-                <span className="badge badge-neutral">{items.length}</span>
-              </div>
-              {items.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 4px' }}>
-                  No tasks
+      {mode === 'tree' ? (
+        <div className="stack">
+          {tasks.length === 0 ? (
+            <div className="panel empty-state">
+              No tasks or epics yet. Click <strong>New Epic</strong> to plan a top-level stream.
+            </div>
+          ) : (
+            <>
+              {topLevelEpics.length > 0 && (
+                <section className="stack" style={{ gap: 10 }}>
+                  <h2 className="panel-title" style={{ margin: 0 }}>
+                    Epics ({topLevelEpics.length})
+                  </h2>
+                  {topLevelEpics.map((ep) => renderTreeNode(ep, 0))}
+                </section>
+              )}
+              {topLevelTasks.length > 0 && (
+                <section className="stack" style={{ gap: 10, marginTop: topLevelEpics.length > 0 ? 12 : 0 }}>
+                  <h2 className="panel-title" style={{ margin: 0 }}>
+                    Standalone Tasks ({topLevelTasks.length})
+                  </h2>
+                  {topLevelTasks.map((tk) => renderTreeNode(tk, 0))}
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="kanban-grid">
+          {COLUMNS.map((col) => {
+            const items = tasks.filter((t) => t.status === col.key);
+            return (
+              <section key={col.key} className="kanban-col" aria-label={col.label}>
+                <div className="kanban-col-header">
+                  <span>{col.label}</span>
+                  <span className="badge badge-neutral">{items.length}</span>
                 </div>
-              ) : (
-                items.map((t) => (
-                  <article key={t.id} className="task-item">
-                    <div className="task-title">{t.title}</div>
-                    <div className="task-meta">
-                      <span>P{t.priority} · r{t.revision}</span>
-                      {t.active_claim && (
-                        <span
-                          className={`badge ${
-                            formatLease(t.active_claim.lease_expires_at, nowMs) === 'expired'
-                              ? 'badge-danger'
-                              : 'badge-info'
-                          }`}
-                        >
-                          {formatLease(t.active_claim.lease_expires_at, nowMs)}
-                        </span>
-                      )}
-                    </div>
-                    {(t.required_capabilities.length > 0 ||
-                      (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
-                      <div className="chip-row">
-                        {t.required_capabilities.map((c) => (
-                          <span key={c} className="chip">{c}</span>
-                        ))}
-                        {t.depends_on_task_ids?.map((dep) => (
-                          <span key={dep} className="chip">dep:{dep.slice(0, 6)}</span>
-                        ))}
+                {items.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 4px' }}>
+                    No tasks
+                  </div>
+                ) : (
+                  items.map((t) => (
+                    <article key={t.id} className="task-item">
+                      <div className="chip-row" style={{ marginBottom: 4 }}>
+                        <KindBadge kind={kindOf(t)} />
+                        {kindOf(t) === 'epic' && (
+                          <span className="chip">
+                            {(childrenByParent.get(t.id) ?? []).length} items
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {(t.status === 'pending_approval' || t.status === 'claimed' || t.status === 'open' || t.status === 'blocked') && (
-                      <div className="task-actions">
-                        {t.status === 'pending_approval' && (
-                          <>
+                      <div className="task-title">{t.title}</div>
+                      <div className="task-meta">
+                        <span>P{t.priority} · r{t.revision}</span>
+                        {t.active_claim && (
+                          <span
+                            className={`badge ${
+                              formatLease(t.active_claim.lease_expires_at, nowMs) === 'expired'
+                                ? 'badge-danger'
+                                : 'badge-info'
+                            }`}
+                          >
+                            {formatLease(t.active_claim.lease_expires_at, nowMs)}
+                          </span>
+                        )}
+                      </div>
+                      {(t.required_capabilities.length > 0 ||
+                        (t.depends_on_task_ids && t.depends_on_task_ids.length > 0)) && (
+                        <div className="chip-row">
+                          {t.required_capabilities.map((c) => (
+                            <span key={c} className="chip">{c}</span>
+                          ))}
+                          {t.depends_on_task_ids?.map((dep) => (
+                            <span key={dep} className="chip">dep:{dep.slice(0, 6)}</span>
+                          ))}
+                        </div>
+                      )}
+                      {(t.status === 'pending_approval' || t.status === 'claimed' || t.status === 'open' || t.status === 'blocked') && (
+                        <div className="task-actions">
+                          {t.status === 'pending_approval' && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => void handleApprove(t.id)}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => void handleReject(t.id)}
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {canConvertToEpic(t) && (
                             <button
                               type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => void handleApprove(t.id)}
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleConvertToEpic(t.id)}
                             >
-                              Approve
+                              Make Epic
                             </button>
+                          )}
+                          {kindOf(t) === 'epic' && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => openCreateModal('task', t.id)}
+                            >
+                              + Task
+                            </button>
+                          )}
+                          {t.active_claim && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleForceRelease(t.id)}
+                            >
+                              Force Release
+                            </button>
+                          )}
+                          {t.status !== 'pending_approval' && (
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
-                              onClick={() => void handleReject(t.id)}
+                              onClick={() => void handleCancel(t.id)}
                             >
-                              Reject
+                              Cancel
                             </button>
-                          </>
-                        )}
-                        {t.active_claim && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => void handleForceRelease(t.id)}
-                          >
-                            Force Release
-                          </button>
-                        )}
-                        {t.status !== 'pending_approval' && (
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => void handleCancel(t.id)}
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                ))
-              )}
-            </section>
-          );
-        })}
-      </div>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  ))
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       {showNew && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="new-task-title">
           <div className="modal-card">
             <div className="modal-header">
-              <h2 id="new-task-title">Create Task</h2>
+              <h2 id="new-task-title">
+                Create {taskKind === 'epic' ? 'Epic' : taskKind === 'subtask' ? 'Subtask' : 'Task'}
+              </h2>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -265,6 +501,37 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
               </button>
             </div>
             <form onSubmit={handleCreate}>
+              <div className="inline-row">
+                <div className="field" style={{ flex: 1 }}>
+                  <label htmlFor="task-kind">Type</label>
+                  <select
+                    id="task-kind"
+                    className="select"
+                    value={taskKind}
+                    onChange={(e) => setTaskKind(e.target.value as TaskKind)}
+                  >
+                    <option value="epic">epic (stream container)</option>
+                    <option value="task">task</option>
+                    <option value="subtask">subtask</option>
+                  </select>
+                </div>
+                <div className="field" style={{ flex: 2 }}>
+                  <label htmlFor="task-parent">Parent (optional)</label>
+                  <select
+                    id="task-parent"
+                    className="select"
+                    value={parentTaskId}
+                    onChange={(e) => setParentTaskId(e.target.value)}
+                  >
+                    <option value="">None (top-level)</option>
+                    {parentCandidates.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        [{kindOf(p)}] {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="field">
                 <label htmlFor="task-title">Title</label>
                 <input
@@ -307,7 +574,7 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                 </div>
               </div>
               <button type="submit" className="btn btn-primary btn-block">
-                Create Open Task
+                Create {taskKind === 'epic' ? 'Epic' : taskKind === 'subtask' ? 'Subtask' : 'Open Task'}
               </button>
             </form>
           </div>

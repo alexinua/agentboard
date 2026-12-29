@@ -110,6 +110,20 @@ func (h *TasksHandler) AddDependency(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"added": true})
 }
 
+func (h *TasksHandler) ConvertToEpic(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	t, err := h.tasks.ConvertTaskToEpic(r.Context(), authOf(r), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
 func (h *TasksHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "id"), "id")
 	if err != nil {

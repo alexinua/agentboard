@@ -23,7 +23,8 @@ export type RegisterAgentResponse = components['schemas']['RegisterAgentResponse
 export type SchedulerState = components['schemas']['SchedulerState'];
 export type SkillSummaryView = components['schemas']['SkillSummaryView'];
 export type SkillVersionView = components['schemas']['SkillVersionView'];
-export type Task = components['schemas']['Task'];
+export type TaskKind = 'epic' | 'task' | 'subtask';
+export type Task = components['schemas']['Task'] & { task_kind?: TaskKind };
 export type User = components['schemas']['User'];
 export type Workspace = components['schemas']['Workspace'];
 
@@ -261,7 +262,7 @@ export const api = {
   createTask: (
     c: SessionCreds,
     projectId: string,
-    body: components['schemas']['CreateTaskRequest'],
+    body: components['schemas']['CreateTaskRequest'] & { task_kind?: TaskKind },
   ) => req<Task>(c, 'POST', `/api/v1/projects/${projectId}/tasks`, body),
   releaseTask: (c: SessionCreds, taskId: string, force = true) =>
     req<{ released: boolean }>(c, 'POST', `/api/v1/tasks/${taskId}/release`, { force }),
@@ -271,6 +272,8 @@ export const api = {
     req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/reject`, { reason }),
   cancelTask: (c: SessionCreds, taskId: string) =>
     req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/cancel`),
+  convertTaskToEpic: (c: SessionCreds, taskId: string) =>
+    req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/convert-to-epic`),
 
   searchMemories: (
     c: SessionCreds,

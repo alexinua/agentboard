@@ -291,6 +291,7 @@ func NewRouter(d ServerDeps) http.Handler {
 			auth.Post("/tasks/{id}/approve", tasksH.Approve)
 			auth.Post("/tasks/{id}/reject", tasksH.Reject)
 			auth.Post("/tasks/{id}/cancel", tasksH.Cancel)
+			auth.Post("/tasks/{id}/convert-to-epic", tasksH.ConvertToEpic)
 			auth.Get("/tasks/{id}/history", tasksH.History)
 			auth.Get("/tasks/{id}/events", eventsH.ListTaskEvents)
 

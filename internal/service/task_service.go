@@ -65,10 +65,20 @@ func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, 
 
 	maxDepth, maxChildren, maxPerDay := parseAutonomyLimits(p.Settings, s.cfg.MaxDelegationDepth, s.cfg.MaxChildTasks)
 
+	taskKind := strings.TrimSpace(req.TaskKind)
+	if taskKind != "" {
+		switch taskKind {
+		case domain.TaskKindEpic, domain.TaskKindTask, domain.TaskKindSubtask:
+		default:
+			return domain.Task{}, domain.ErrValidation("INVALID_TASK_KIND", "task_kind must be epic, task, or subtask")
+		}
+	}
+
 	return s.tasks.CreateTask(ctx, store.CreateTaskParams{
 		Task: domain.Task{
 			ProjectID:            p.ID,
 			ParentTaskID:         req.ParentTaskID,
+			TaskKind:             taskKind,
 			Title:                strings.TrimSpace(req.Title),
 			DescriptionMD:        req.DescriptionMD,
 			Requirements:         req.Requirements,
@@ -143,6 +153,13 @@ func (s *TaskService) UpdateTask(ctx context.Context, ac *security.AuthContext, 
 	p, role, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleWorker)
 	if err != nil {
 		return domain.Task{}, err
+	}
+	if req.TaskKind != nil {
+		switch *req.TaskKind {
+		case domain.TaskKindEpic, domain.TaskKindTask, domain.TaskKindSubtask:
+		default:
+			return domain.Task{}, domain.ErrValidation("INVALID_TASK_KIND", "task_kind must be epic, task, or subtask")
+		}
 	}
 	isCoordinator := ac.IsAdmin || domain.RoleAtLeast(role, domain.RoleMaintainer)
 	if req.Status != nil {
@@ -312,6 +329,21 @@ func (s *TaskService) CancelTask(ctx context.Context, ac *security.AuthContext, 
 		return domain.Task{}, err
 	}
 	return s.tasks.CancelTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID())
+}
+
+func (s *TaskService) ConvertTaskToEpic(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleMaintainer)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return s.tasks.ConvertTaskToEpic(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID())
 }
 
 func (s *TaskService) ApproveTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {

@@ -72,16 +72,26 @@ func (s *TaskStore) CreateTask(ctx context.Context, p CreateTaskParams) (domain.
 		}
 	}
 
+	if t.TaskKind == "" {
+		t.TaskKind = domain.TaskKindTask
+	}
 	if t.ParentTaskID != nil {
 		var parentDepth int
+		var parentKind string
 		err := tx.QueryRow(ctx, `
-			SELECT delegation_depth FROM tasks WHERE id = $1 AND project_id = $2
-		`, *t.ParentTaskID, t.ProjectID).Scan(&parentDepth)
+			SELECT delegation_depth, task_kind FROM tasks WHERE id = $1 AND project_id = $2
+		`, *t.ParentTaskID, t.ProjectID).Scan(&parentDepth, &parentKind)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return t, domain.ErrNotFound("PARENT_TASK_NOT_FOUND", "parent task not found in project")
 			}
 			return t, err
+		}
+		if t.TaskKind == domain.TaskKindEpic && parentKind == domain.TaskKindSubtask {
+			return t, domain.ErrValidation("INVALID_HIERARCHY", "cannot nest an epic under a subtask")
+		}
+		if p.Task.TaskKind == "" && parentKind == domain.TaskKindTask {
+			t.TaskKind = domain.TaskKindSubtask
 		}
 		t.DelegationDepth = parentDepth + 1
 		if t.DelegationDepth > p.MaxDepth {
@@ -119,13 +129,13 @@ func (s *TaskStore) CreateTask(ctx context.Context, p CreateTaskParams) (domain.
 	reqCapsJSON, _ := json.Marshal(t.RequiredCapabilities)
 	err = tx.QueryRow(ctx, `
 		INSERT INTO tasks (
-			id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+			id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, artifact_refs, created_by_agent_id,
 			approved_by_agent_id, approved_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING revision, created_at, updated_at
-	`, t.ID, t.ProjectID, t.ParentTaskID, t.Title, t.DescriptionMD, t.Requirements, t.AcceptanceCriteria,
+	`, t.ID, t.ProjectID, t.ParentTaskID, t.TaskKind, t.Title, t.DescriptionMD, t.Requirements, t.AcceptanceCriteria,
 		reqCapsJSON, t.Status, t.Priority, t.DelegationDepth, t.Budget, t.ArtifactRefs, t.CreatedByAgentID,
 		t.ApprovedByAgentID, t.ApprovedAt).
 		Scan(&t.Revision, &t.CreatedAt, &t.UpdatedAt)
@@ -215,13 +225,13 @@ func (s *TaskStore) GetTask(ctx context.Context, id uuid.UUID) (domain.Task, err
 	var t domain.Task
 	var reqCapsJSON []byte
 	err := s.db.Read.QueryRow(ctx, `
-		SELECT id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		SELECT id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 		FROM tasks WHERE id = $1
 	`, id).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -241,7 +251,7 @@ func (s *TaskStore) GetTask(ctx context.Context, id uuid.UUID) (domain.Task, err
 func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status string, availableOnly bool, limit int) ([]domain.Task, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT t.id, t.project_id, t.parent_task_id, t.title, t.description_md, t.requirements, t.acceptance_criteria,
+		SELECT t.id, t.project_id, t.parent_task_id, t.task_kind, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
 			t.artifact_refs, t.revision, t.created_by_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
 			t.created_at, t.updated_at
@@ -250,6 +260,7 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 		  AND ($2 = '' OR t.status = $2)
 		  AND (NOT $3 OR (
 			t.status = 'open'
+			AND t.task_kind <> 'epic'
 			AND NOT EXISTS (
 				SELECT 1 FROM task_dependencies td
 				JOIN tasks dep ON dep.id = td.depends_on_task_id
@@ -269,7 +280,7 @@ func (s *TaskStore) ListTasks(ctx context.Context, projectID uuid.UUID, status s
 		var t domain.Task
 		var reqCapsJSON []byte
 		if err := rows.Scan(
-			&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+			&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 			&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 			&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 			&t.CreatedAt, &t.UpdatedAt,
@@ -306,16 +317,17 @@ func (s *TaskStore) UpdateTask(ctx context.Context, taskID uuid.UUID, req domain
 			priority = COALESCE($8, priority),
 			status = COALESCE($9, status),
 			budget = COALESCE($10, budget),
+			task_kind = COALESCE($11, task_kind),
 			revision = revision + 1,
 			updated_at = now()
 		WHERE id = $1 AND revision = $2
-		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 	`, taskID, req.ExpectedRevision, req.Title, req.DescriptionMD, nullBytes(req.Requirements),
-		nullBytes(req.AcceptanceCriteria), reqCapsArg, req.Priority, req.Status, nullBytes(req.Budget)).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		nullBytes(req.AcceptanceCriteria), reqCapsArg, req.Priority, req.Status, nullBytes(req.Budget), req.TaskKind).Scan(
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -342,16 +354,19 @@ func (s *TaskStore) ClaimSpecificTask(ctx context.Context, workspaceID, projectI
 	}
 	defer tx.Rollback(ctx)
 
-	var status string
+	var status, taskKind string
 	var revision int
 	err = tx.QueryRow(ctx, `
-		SELECT status, revision FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
-	`, taskID, projectID).Scan(&status, &revision)
+		SELECT status, task_kind, revision FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status, &taskKind, &revision)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.TaskClaim{}, 0, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
 		}
 		return domain.TaskClaim{}, 0, err
+	}
+	if taskKind == domain.TaskKindEpic {
+		return domain.TaskClaim{}, 0, domain.ErrConflict("EPIC_NOT_CLAIMABLE", "epics are planning containers and cannot be claimed directly; claim a task or subtask inside it", false)
 	}
 
 	// Reclaim expired lease on this task inside the same transaction.
@@ -396,13 +411,14 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 	var t domain.Task
 	var reqCapsJSON []byte
 	err = tx.QueryRow(ctx, `
-		SELECT t.id, t.project_id, t.parent_task_id, t.title, t.description_md, t.requirements, t.acceptance_criteria,
+		SELECT t.id, t.project_id, t.parent_task_id, t.task_kind, t.title, t.description_md, t.requirements, t.acceptance_criteria,
 			t.required_capabilities, t.status, t.priority, t.delegation_depth, t.budget, t.result_summary_md,
 			t.artifact_refs, t.revision, t.created_by_agent_id, t.approved_by_agent_id, t.approved_at, t.rejection_reason,
 			t.created_at, t.updated_at
 		FROM tasks t
 		WHERE t.project_id = $1
 		  AND t.status = 'open'
+		  AND t.task_kind <> 'epic'
 		  AND NOT EXISTS (
 			SELECT 1 FROM task_dependencies td
 			JOIN tasks dep ON dep.id = td.depends_on_task_id
@@ -412,7 +428,7 @@ func (s *TaskStore) ClaimNextTask(ctx context.Context, workspaceID, projectID, a
 		FOR UPDATE SKIP LOCKED
 		LIMIT 1
 	`, projectID).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -653,12 +669,12 @@ func (s *TaskStore) SubmitTask(ctx context.Context, workspaceID, projectID, task
 			revision = revision + 1,
 			updated_at = now()
 		WHERE id = $1
-		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 	`, taskID, targetStatus, req.ResultSummaryMD, req.ArtifactRefs).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -721,12 +737,12 @@ func (s *TaskStore) CancelTask(ctx context.Context, workspaceID, projectID, task
 	err = tx.QueryRow(ctx, `
 		UPDATE tasks SET status = 'cancelled', revision = revision + 1, updated_at = now()
 		WHERE id = $1 AND project_id = $2
-		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 	`, taskID, projectID).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -792,12 +808,12 @@ func (s *TaskStore) ApproveTask(ctx context.Context, workspaceID, projectID, tas
 			revision = revision + 1,
 			updated_at = now()
 		WHERE id = $1 AND project_id = $2
-		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 	`, taskID, projectID, req.Priority, approverAgentID).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -861,12 +877,12 @@ func (s *TaskStore) RejectTask(ctx context.Context, workspaceID, projectID, task
 			revision = revision + 1,
 			updated_at = now()
 		WHERE id = $1 AND project_id = $2
-		RETURNING id, project_id, parent_task_id, title, description_md, requirements, acceptance_criteria,
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
 			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
 			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
 			created_at, updated_at
 	`, taskID, projectID, reason).Scan(
-		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
 		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
 		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
 		&t.CreatedAt, &t.UpdatedAt,
@@ -884,6 +900,85 @@ func (s *TaskStore) RejectTask(ctx context.Context, workspaceID, projectID, task
 			TaskID:      &taskID,
 			AgentID:     rejectorAgentID,
 			EventType:   "task.rejected",
+			EntityType:  "task",
+			EntityID:    &taskID,
+			Payload:     payload,
+		})
+		if err != nil {
+			return t, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return t, err
+	}
+	t.DependsOnTaskIDs, _ = s.loadDeps(ctx, t.ID)
+	return t, nil
+}
+
+// ConvertTaskToEpic promotes a task into a non-claimable epic container so tasks/subtasks can be nested under it.
+func (s *TaskStore) ConvertTaskToEpic(ctx context.Context, workspaceID, projectID, taskID uuid.UUID, actorAgentID *uuid.UUID) (domain.Task, error) {
+	tx, err := s.db.Write.Begin(ctx)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var status, kind string
+	var parentID *uuid.UUID
+	err = tx.QueryRow(ctx, `
+		SELECT status, task_kind, parent_task_id FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status, &kind, &parentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Task{}, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
+		}
+		return domain.Task{}, err
+	}
+	if status == domain.TaskStatusDone || status == domain.TaskStatusCancelled {
+		return domain.Task{}, domain.ErrConflict("TASK_CLOSED", "cannot convert a closed task into an epic", false)
+	}
+	if kind == domain.TaskKindSubtask {
+		return domain.Task{}, domain.ErrValidation("INVALID_HIERARCHY", "cannot convert a subtask directly into an epic")
+	}
+	var activeClaims int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*)::int FROM task_claims WHERE task_id = $1 AND status = 'active'`, taskID).Scan(&activeClaims); err != nil {
+		return domain.Task{}, err
+	}
+	if activeClaims > 0 {
+		return domain.Task{}, domain.ErrConflict("TASK_ALREADY_CLAIMED", "release the active claim before converting this task to an epic", false)
+	}
+
+	var t domain.Task
+	var reqCapsJSON []byte
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks SET
+			task_kind = 'epic',
+			revision = revision + 1,
+			updated_at = now()
+		WHERE id = $1 AND project_id = $2
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
+			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
+			artifact_refs, revision, created_by_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
+	`, taskID, projectID).Scan(
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(reqCapsJSON, &t.RequiredCapabilities)
+
+	if s.events != nil {
+		payload, _ := json.Marshal(map[string]any{"task_id": taskID, "task_kind": domain.TaskKindEpic})
+		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+			WorkspaceID: &workspaceID,
+			ProjectID:   &projectID,
+			TaskID:      &taskID,
+			AgentID:     actorAgentID,
+			EventType:   "task.converted_to_epic",
 			EntityType:  "task",
 			EntityID:    &taskID,
 			Payload:     payload,

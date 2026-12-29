@@ -16,6 +16,10 @@ const (
 	TaskStatusBlocked         = "blocked"
 	TaskStatusCancelled       = "cancelled"
 
+	TaskKindEpic    = "epic"
+	TaskKindTask    = "task"
+	TaskKindSubtask = "subtask"
+
 	ClaimStatusActive    = "active"
 	ClaimStatusReleased  = "released"
 	ClaimStatusExpired   = "expired"
@@ -26,6 +30,7 @@ type Task struct {
 	ID                   uuid.UUID       `json:"id"`
 	ProjectID            uuid.UUID       `json:"project_id"`
 	ParentTaskID         *uuid.UUID      `json:"parent_task_id,omitempty"`
+	TaskKind             string          `json:"task_kind"`
 	Title                string          `json:"title"`
 	DescriptionMD        string          `json:"description_md"`
 	Requirements         json.RawMessage `json:"requirements"`
@@ -75,6 +80,7 @@ type AgentEvent struct {
 
 type CreateTaskRequest struct {
 	ParentTaskID         *uuid.UUID      `json:"parent_task_id,omitempty"`
+	TaskKind             string          `json:"task_kind,omitempty"`
 	Title                string          `json:"title"`
 	DescriptionMD        string          `json:"description_md,omitempty"`
 	Requirements         json.RawMessage `json:"requirements,omitempty"`
@@ -87,6 +93,7 @@ type CreateTaskRequest struct {
 
 type UpdateTaskRequest struct {
 	ExpectedRevision     int             `json:"expected_revision"`
+	TaskKind             *string         `json:"task_kind,omitempty"`
 	Title                *string         `json:"title,omitempty"`
 	DescriptionMD        *string         `json:"description_md,omitempty"`
 	Requirements         json.RawMessage `json:"requirements,omitempty"`
