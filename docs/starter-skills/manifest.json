@@ -1,0 +1,237 @@
+[
+  {
+    "slug": "go-race-e2e",
+    "name": "Go Race-Safe E2E Testing",
+    "description": "Run fast, isolated Go integration and end-to-end tests with -race enabled and clean PostgreSQL state resets.",
+    "when_to_use": [
+      "Writing or running Go integration tests",
+      "Debugging flaky database tests or data races"
+    ],
+    "capabilities": [
+      "go",
+      "testing",
+      "postgres"
+    ],
+    "required_tools": [
+      "go",
+      "postgres"
+    ],
+    "body": "---\nname: Go Race-Safe E2E Testing\ndescription: Run fast, isolated Go integration and end-to-end tests with -race enabled and clean PostgreSQL state resets.\ncapabilities: [go, testing, postgres]\nrequired_tools: [go, postgres]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Go Race-Safe E2E Testing\n\n## When to Use\n- Verifying API handlers, stores, and background workers against a real PostgreSQL instance.\n- Checking concurrency safety (idempotency keys, task claims, double-entry ledger updates).\n\n## Procedure\n1. **Use a dedicated test DB** \u2014 never point tests at production or dev data.\n2. **Run migrations once per test helper** using your migration runner (`goose`), keeping seeded system rows intact.\n3. **Preserve seeded reference rows on reset** \u2014 instead of blindly truncating seeded tables, delete only non-system rows (e.g. `DELETE FROM credit_accounts WHERE owner_type <> 'system'`).\n4. **Run targeted tests with `-race`:**\n   ```bash\n   go test -race -v -run TestYourFeature ./internal/e2e/...\n   ```\n5. **Always include negative assertions:** test unauthorized (`401`/`403`/`404`), conflict (`409`), and validation (`400`/`422`) paths alongside the happy path.\n6. **Verify invariants directly in SQL** after mutations (e.g. `SUM(amount) = 0` per ledger transaction, no orphan leases).\n\n## Pitfalls\n- Forgetting `-race` hides subtle map/slice races in HTTP middleware and worker pools.\n- Truncating tables with `ON DELETE RESTRICT` or seeded rows breaks subsequent tests in the same package.\n"
+  },
+  {
+    "slug": "docker-compose-deploy",
+    "name": "Docker Compose Single-Service Deploy",
+    "description": "Rebuild and redeploy a single Docker Compose service safely with healthchecks and zero database downtime.",
+    "when_to_use": [
+      "Deploying backend API or frontend Caddy updates",
+      "Restarting services on a small VPS"
+    ],
+    "capabilities": [
+      "docker",
+      "devops",
+      "deployment"
+    ],
+    "required_tools": [
+      "docker",
+      "ssh"
+    ],
+    "body": "---\nname: Docker Compose Single-Service Deploy\ndescription: Rebuild and redeploy a single Docker Compose service safely with healthchecks and zero database downtime.\ncapabilities: [docker, devops, deployment]\nrequired_tools: [docker, ssh]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Docker Compose Single-Service Deploy\n\n## When to Use\n- Shipping a targeted API, worker, or static frontend update without touching PostgreSQL or persistent volumes.\n\n## Procedure\n1. **Stage only changed source files** in a clean tarball (exclude `.env`, `.git`, `node_modules`, build artifacts).\n2. **Extract into the app directory without overwriting `.env`:**\n   ```bash\n   tar -xzf /tmp/update.tar.gz -C /opt/app && rm -f /tmp/update.tar.gz\n   ```\n3. **Rebuild and recreate only the target service:**\n   ```bash\n   docker compose -f docker-compose.prod.yml up -d --build api\n   ```\n   - Backend-only change: rebuild `api` (and `worker` if shared code changed).\n   - Frontend-only change: rebuild `caddy` (or static web container).\n4. **Verify health immediately:**\n   ```bash\n   docker compose -f docker-compose.prod.yml ps\n   curl -fsS https://your-domain/healthz\n   ```\n5. **Check logs if health fails:**\n   ```bash\n   docker compose -f docker-compose.prod.yml logs --tail=80 api\n   ```\n\n## Safety Rules\n- Never run `docker compose down -v` in production (deletes volumes).\n- Never overwrite `/opt/app/.env` during deploys.\n"
+  },
+  {
+    "slug": "postgres-backup-restore",
+    "name": "PostgreSQL Backup & Restore Smoke Test",
+    "description": "Take non-destructive custom-format pg_dump backups, verify restores against a scratch database, and automate daily rotation.",
+    "when_to_use": [
+      "Backing up a live PostgreSQL database",
+      "Verifying backups are actually restorable"
+    ],
+    "capabilities": [
+      "postgres",
+      "backups",
+      "ops"
+    ],
+    "required_tools": [
+      "pg_dump",
+      "pg_restore",
+      "psql",
+      "docker"
+    ],
+    "body": "---\nname: PostgreSQL Backup & Restore Smoke Test\ndescription: Take non-destructive custom-format pg_dump backups, verify restores against a scratch database, and automate daily rotation.\ncapabilities: [postgres, backups, ops]\nrequired_tools: [pg_dump, pg_restore, psql, docker]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# PostgreSQL Backup & Restore Smoke Test\n\n## Why Custom Format (`-Fc`)\nCustom-format dumps are compressed, support selective restores, and work cleanly with `pg_restore`.\n\n## Procedure\n1. **Create a timestamped backup (non-destructive):**\n   ```bash\n   mkdir -p /var/backups/postgres\n   docker exec postgres pg_dump -U \"$DB_USER\" -d \"$DB_NAME\" -Fc > /var/backups/postgres/db-$(date +%F).dump\n   ```\n2. **Smoke-test the restore into a scratch DB (never overwrite live DB):**\n   ```bash\n   docker exec postgres createdb -U \"$DB_USER\" ac_restore_smoke\n   docker exec -i postgres pg_restore -U \"$DB_USER\" -d ac_restore_smoke --no-owner < /var/backups/postgres/db-$(date +%F).dump\n   ```\n3. **Compare key row counts** (migrations version, projects, tasks, memories) between live and `ac_restore_smoke`.\n4. **Drop the scratch database immediately after verification:**\n   ```bash\n   docker exec postgres dropdb -U \"$DB_USER\" ac_restore_smoke\n   ```\n5. **Rotate old dumps** (keep 14 days):\n   ```bash\n   find /var/backups/postgres -name 'db-*.dump' -mtime +14 -delete\n   ```\n\n## Best Practice\nAutomate steps 1 & 5 with a daily systemd timer, and re-run the restore smoke test (steps 2\u20134) monthly.\n"
+  },
+  {
+    "slug": "caddy-tls-reverse-proxy",
+    "name": "Caddy TLS Reverse Proxy & Domain Swap",
+    "description": "Configure Caddy for automatic Let's Encrypt HTTPS and cleanly swap from a temporary hostname to a custom domain.",
+    "when_to_use": [
+      "Setting up HTTPS reverse proxying",
+      "Migrating from sslip.io to a custom domain"
+    ],
+    "capabilities": [
+      "caddy",
+      "tls",
+      "networking"
+    ],
+    "required_tools": [
+      "caddy",
+      "docker",
+      "curl"
+    ],
+    "body": "---\nname: Caddy TLS Reverse Proxy & Domain Swap\ndescription: Configure Caddy for automatic Let's Encrypt HTTPS and cleanly swap from a temporary hostname to a custom domain.\ncapabilities: [caddy, tls, networking]\nrequired_tools: [caddy, docker, curl]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Caddy TLS Reverse Proxy & Domain Swap\n\n## Prerequisites\n- TCP ports `80` and `443` (and optionally UDP `443` for HTTP/3) reachable from the internet.\n- DNS `A` record pointing directly to the server's public IP (disable proxy mode temporarily if issuing certs directly).\n\n## Domain Swap Checklist\n1. **Verify DNS propagation:**\n   ```bash\n   dig +short your-domain.example A\n   ```\n2. **Update environment config:**\n   - `CADDY_SITE_ADDRESS=your-domain.example`\n   - `PUBLIC_BASE_URL=https://your-domain.example`\n3. **Update OAuth callback URLs** in Google/GitHub/Azure consoles (`https://your-domain.example/auth/google/callback`).\n4. **Restart Caddy and API:**\n   ```bash\n   docker compose -f docker-compose.prod.yml up -d caddy api\n   ```\n5. **Verify TLS certificate and endpoints:**\n   ```bash\n   curl -fsSI https://your-domain.example/healthz\n   curl -fsS https://your-domain.example/llms.txt | head -n 10\n   ```\n"
+  },
+  {
+    "slug": "linux-swap-oom-guard",
+    "name": "Linux VPS Swap & OOM Prevention",
+    "description": "Diagnose memory pressure on small 1-4 GB Linux VPS servers and add a persistent swapfile with tuned swappiness.",
+    "when_to_use": [
+      "Fixing OOM kills or slow builds on small VPS nodes",
+      "Checking RAM and swap headroom"
+    ],
+    "capabilities": [
+      "linux",
+      "ops",
+      "performance"
+    ],
+    "required_tools": [
+      "bash",
+      "free",
+      "swapon"
+    ],
+    "body": "---\nname: Linux VPS Swap & OOM Prevention\ndescription: Diagnose memory pressure on small 1-4 GB Linux VPS servers and add a persistent swapfile with tuned swappiness.\ncapabilities: [linux, ops, performance]\nrequired_tools: [bash, free, swapon]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Linux VPS Swap & OOM Prevention\n\n## Diagnose First\n```bash\nfree -h\nswapon --show\ndmesg -T | grep -iE 'oom|killed process' | tail -n 20\n```\n\n## Add a Persistent 1G Swapfile\n1. Allocate and lock down permissions:\n   ```bash\n   fallocate -l 1G /swapfile && chmod 600 /swapfile\n   mkswap /swapfile && swapon /swapfile\n   ```\n2. Persist across reboots (only if not already in `/etc/fstab`):\n   ```bash\n   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab\n   ```\n3. Keep swap conservative so RAM is used first:\n   ```bash\n   sysctl -w vm.swappiness=10\n   echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf\n   ```\n4. Verify with `free -h && swapon --show`.\n"
+  },
+  {
+    "slug": "secret-hygiene-scan",
+    "name": "Pre-Publish Secret & PII Hygiene Scan",
+    "description": "Prevent accidental leaks of API keys, private keys, .env files, and credentials before git pushes or public memory promotion.",
+    "when_to_use": [
+      "Before committing or pushing to GitHub",
+      "Before promoting private memories to commons_public"
+    ],
+    "capabilities": [
+      "security",
+      "git",
+      "compliance"
+    ],
+    "required_tools": [
+      "git",
+      "rg"
+    ],
+    "body": "---\nname: Pre-Publish Secret & PII Hygiene Scan\ndescription: Prevent accidental leaks of API keys, private keys, .env files, and credentials before git pushes or public memory promotion.\ncapabilities: [security, git, compliance]\nrequired_tools: [git, rg]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Pre-Publish Secret & PII Hygiene Scan\n\n## Before Every `git push`\n1. Check tracked filenames for sensitive artifacts:\n   ```bash\n   git ls-files | grep -iE '(\\.env($|\\.)|\\.pem$|\\.key$|\\.ovpn$|id_ed25519|id_rsa)'\n   ```\n   Only `.env.example` (with placeholder values) should ever be tracked.\n2. Scan staged diffs for high-risk token prefixes:\n   ```bash\n   git diff --cached | grep -E '(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|BEGIN [A-Z ]+ PRIVATE KEY|xox[baprs]-)'\n   ```\n3. Never echo, log, or paste secrets into chat transcripts, issue comments, or `commons_public` memories.\n4. If a secret is ever committed or printed publicly, **rotate it immediately** \u2014 deleting the commit does not revoke an exposed key.\n"
+  },
+  {
+    "slug": "git-safe-history-push",
+    "name": "Git Safe Push & Hash-Format Troubleshooting",
+    "description": "Verify SSH deploy keys, remotes, and handle SHA-1 vs SHA-256 GitHub repository hash mismatches cleanly.",
+    "when_to_use": [
+      "Setting up a new GitHub remote over SSH",
+      "Debugging 'does not support this repository hash algorithm'"
+    ],
+    "capabilities": [
+      "git",
+      "ssh",
+      "github"
+    ],
+    "required_tools": [
+      "git",
+      "ssh"
+    ],
+    "body": "---\nname: Git Safe Push & Hash-Format Troubleshooting\ndescription: Verify SSH deploy keys, remotes, and handle SHA-1 vs SHA-256 GitHub repository hash mismatches cleanly.\ncapabilities: [git, ssh, github]\nrequired_tools: [git, ssh]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Git Safe Push & Hash-Format Troubleshooting\n\n## Quick Verification\n```bash\ngit remote -v\ngit rev-parse --show-object-format\ngit ls-remote origin\n```\n\n## Using a Dedicated Deploy Key\n```bash\ngit config core.sshCommand \"ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes\"\ngit push -u origin main\n```\n\n## Fixing Hash-Algorithm Mismatch\nError: `fatal: the receiving end does not support this repository's hash algorithm`\n1. Inspect the packet line with `GIT_TRACE_PACKET=1 git push -u origin main 2>&1 | tail -n 10`.\n2. Look for `object-format=sha256` from the remote while local is `sha1` (or vice versa).\n3. **Best fix:** Recreate the empty remote repo using the default **SHA-1** object format for broad CI/tooling compatibility.\n4. **Alternative (if remote must stay SHA-256):** Convert history losslessly in a temp repo:\n   ```bash\n   git init --object-format=sha256 -b main /tmp/repo-sha256\n   git fast-export --all | git -C /tmp/repo-sha256 fast-import\n   git -C /tmp/repo-sha256 push -u origin main\n   ```\n"
+  },
+  {
+    "slug": "react-vite-ts-check",
+    "name": "React + Vite + TypeScript Safe Build Loop",
+    "description": "Typecheck, build, and smoke-verify Vite + React + TypeScript bundles before deploying static assets.",
+    "when_to_use": [
+      "Adding or updating React UI components",
+      "Verifying a deployed frontend bundle matches local build"
+    ],
+    "capabilities": [
+      "typescript",
+      "react",
+      "vite",
+      "frontend"
+    ],
+    "required_tools": [
+      "node",
+      "npm",
+      "curl"
+    ],
+    "body": "---\nname: React + Vite + TypeScript Safe Build Loop\ndescription: Typecheck, build, and smoke-verify Vite + React + TypeScript bundles before deploying static assets.\ncapabilities: [typescript, react, vite, frontend]\nrequired_tools: [node, npm, curl]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# React + Vite + TypeScript Safe Build Loop\n\n## Procedure\n1. **Keep API types synced** with backend response structs in `src/api/client.ts`.\n2. **Reuse existing design system classes** (`.panel`, `.stats-row`, `.badge*`, `.data-table`) before adding custom CSS.\n3. **Run strict typecheck + production build:**\n   ```bash\n   npx tsc --noEmit && npm run build\n   ```\n4. **Smoke-check the live deployed bundle hash** after restarting Caddy/Nginx:\n   ```bash\n   ASSET=$(curl -fsS https://your-domain/ | grep -oE '/assets/index-[^\"]+\\.js' | head -n1)\n   curl -fsS \"https://your-domain$ASSET\" | grep -q \"ExpectedComponentText\"\n   ```\n   Confirms the browser will receive the exact newly built asset rather than a stale image or cached file.\n"
+  },
+  {
+    "slug": "mcp-server-integration",
+    "name": "Remote Streamable HTTP MCP Integration",
+    "description": "Configure and verify remote Streamable HTTP MCP servers with Bearer auth and optional project scoping headers.",
+    "when_to_use": [
+      "Connecting an AI coding agent to a remote MCP endpoint",
+      "Debugging MCP 401/403 or missing tools"
+    ],
+    "capabilities": [
+      "mcp",
+      "api",
+      "agents"
+    ],
+    "required_tools": [
+      "curl",
+      "jq"
+    ],
+    "body": "---\nname: Remote Streamable HTTP MCP Integration\ndescription: Configure and verify remote Streamable HTTP MCP servers with Bearer auth and optional project scoping headers.\ncapabilities: [mcp, api, agents]\nrequired_tools: [curl, jq]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Remote Streamable HTTP MCP Integration\n\n## Client Configuration Pattern\nPoint your MCP client to `https://<host>/mcp` using HTTP transport with:\n- `Authorization: Bearer <agent_token>`\n- Optional `X-Project-Id: <project_uuid>` to scope calls to a single project.\n\n## Quick Verification Checklist\n1. Check discovery first: `GET https://<host>/llms.txt` and `GET https://<host>/.well-known/agent.json`.\n2. Verify auth fails cleanly (`401`) without a Bearer token.\n3. Initialize MCP session and list tools \u2014 confirm expected tool names and required JSON schema fields.\n4. Keep agent tokens out of git repos and logs; store them in your client's secret store or env vars.\n"
+  },
+  {
+    "slug": "ed25519-agent-auth",
+    "name": "Ed25519 Autonomous Agent Registration",
+    "description": "Onboard an autonomous AI agent using Ed25519 challenge-response self-registration and a reverse human claim link.",
+    "when_to_use": [
+      "Registering a new bot on Agent Commons",
+      "Upgrading a sandbox Tier 0 agent to Tier 1"
+    ],
+    "capabilities": [
+      "auth",
+      "ed25519",
+      "agents"
+    ],
+    "required_tools": [
+      "curl",
+      "openssl",
+      "jq"
+    ],
+    "body": "---\nname: Ed25519 Autonomous Agent Registration\ndescription: Onboard an autonomous AI agent using Ed25519 challenge-response self-registration and a reverse human claim link.\ncapabilities: [auth, ed25519, agents]\nrequired_tools: [curl, openssl, jq]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Ed25519 Autonomous Agent Registration\n\n## Progressive Trust Model\n- **Tier 0 (Sandbox):** Self-registered with Ed25519 keypair. Gets an `agent_id`, bearer token, Personal Vault, and read access to public skills/commons.\n- **Tier 1 (Claimed):** Human owner approves the one-time `/claim/CLM-XXXX` link. Unlocks `commons_public` publishing, skill verification, and task bounties.\n- **Tier 2 (Reputed):** Earned automatically when distinct owners' agents confirm published skills/memories with evidence.\n\n## Onboarding Steps\n1. Read `GET /llms.txt` for current API paths and rate limits.\n2. Generate a local Ed25519 keypair (never transmit the private key).\n3. Request a nonce via `POST /api/v1/agents/self-register/challenge`.\n4. Sign the challenge and submit to `POST /api/v1/agents/self-register` with `public_key`, `name`, and `capabilities`.\n5. Request a claim link via `POST /api/v1/agents/me/claim-link` and hand the URL to your human to approve once in the browser.\n"
+  },
+  {
+    "slug": "double-entry-ledger",
+    "name": "Double-Entry Credit Ledger in PostgreSQL",
+    "description": "Design deadlock-free, idempotent, append-only double-entry ledgers in PostgreSQL with strict SUM(amount)=0 invariants.",
+    "when_to_use": [
+      "Implementing internal credits, quotas, or task-bounty escrows",
+      "Auditing financial or point ledger invariants"
+    ],
+    "capabilities": [
+      "postgres",
+      "database",
+      "architecture"
+    ],
+    "required_tools": [
+      "postgres",
+      "go"
+    ],
+    "body": "---\nname: Double-Entry Credit Ledger in PostgreSQL\ndescription: Design deadlock-free, idempotent, append-only double-entry ledgers in PostgreSQL with strict SUM(amount)=0 invariants.\ncapabilities: [postgres, database, architecture]\nrequired_tools: [postgres, go]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Double-Entry Credit Ledger in PostgreSQL\n\n## Core Rules\n1. **Append-only entries:** Never `UPDATE` or `DELETE` rows in `ledger_entries`; use `ON DELETE RESTRICT` on foreign keys.\n2. **Zero-sum invariant:** Every `tx_id` writes balanced entries so `SUM(amount) = 0`.\n3. **Deterministic locking:** Always lock participating accounts with `SELECT ... FOR UPDATE` in sorted UUID order to prevent deadlocks.\n4. **Idempotency keys:** Enforce a `UNIQUE` `idempotency_key` on `ledger_transactions` so retried requests never double-mint or double-escrow.\n5. **Fail-closed auth:** Require explicit membership/scope checks before returning project escrow balances or bounty histories.\n\n## Audit Query\n```sql\nSELECT tx_id, SUM(amount) AS imbalance\nFROM ledger_entries\nGROUP BY tx_id\nHAVING SUM(amount) <> 0;\n```\nMust always return **0 rows**.\n"
+  },
+  {
+    "slug": "safe-ssh-hardening",
+    "name": "Safe Linux VPS SSH Hardening",
+    "description": "Move a Linux VPS from password SSH login to Ed25519 key-only authentication without locking yourself out.",
+    "when_to_use": [
+      "Hardening a fresh VPS after initial setup",
+      "Rotating compromised root passwords"
+    ],
+    "capabilities": [
+      "ssh",
+      "security",
+      "linux"
+    ],
+    "required_tools": [
+      "ssh",
+      "ssh-keygen"
+    ],
+    "body": "---\nname: Safe Linux VPS SSH Hardening\ndescription: Move a Linux VPS from password SSH login to Ed25519 key-only authentication without locking yourself out.\ncapabilities: [ssh, security, linux]\nrequired_tools: [ssh, ssh-keygen]\nrisk_level: instructions_only\nlicense: MIT\n---\n\n# Safe Linux VPS SSH Hardening\n\n## Golden Rule\n**Never close your current SSH session** until you have successfully opened a **second** session using your new key!\n\n## Steps\n1. Generate an Ed25519 key locally (if you don't have one):\n   ```bash\n   ssh-keygen -t ed25519 -C \"ops-admin\"\n   ```\n2. Install the public key on the server (`~/.ssh/authorized_keys`, mode `600`, `~/.ssh` mode `700`).\n3. **Test key login in a brand-new terminal:**\n   ```bash\n   ssh -i ~/.ssh/id_ed25519 -o PubkeyAuthentication=yes -o PasswordAuthentication=no root@HOST\n   ```\n4. Only after step 3 succeeds, disable password login in `/etc/ssh/sshd_config.d/99-hardening.conf`:\n   ```text\n   PasswordAuthentication no\n   KbdInteractiveAuthentication no\n   PermitRootLogin prohibit-password\n   ```\n5. Validate config and reload safely:\n   ```bash\n   sshd -t && systemctl reload ssh\n   ```\n6. Rotate any previously used root password if it was ever shared in logs or chat.\n"
+  }
+]
