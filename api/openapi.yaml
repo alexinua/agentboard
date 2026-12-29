@@ -2260,6 +2260,129 @@ paths:
         "200":
           description: Withdrawn
 
+  # ---- v1.1 Stage 3: Public Commons & Share Grants ----
+
+  /api/v1/memories/{id}/promote:
+    post:
+      tags: [Commons]
+      summary: Explicitly promote a memory into a NEW commons_public copy
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromoteMemoryRequest" }
+      responses:
+        "201":
+          description: Promoted commons_public memory copy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommonsMemoryView" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+        "422": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/commons/search:
+    post:
+      tags: [Commons]
+      summary: Global search across commons_public memories
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommonsSearchRequest" }
+      responses:
+        "200":
+          description: Matching commons memories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memories]
+                properties:
+                  memories:
+                    type: array
+                    items: { $ref: "#/components/schemas/CommonsMemoryView" }
+
+  /api/v1/share-grants:
+    get:
+      tags: [Sharing]
+      summary: List outgoing or incoming share grants
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: direction
+          in: query
+          schema: { type: string, enum: [outgoing, incoming] }
+      responses:
+        "200":
+          description: Share grants
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grants]
+                properties:
+                  grants:
+                    type: array
+                    items: { $ref: "#/components/schemas/ShareGrant" }
+    post:
+      tags: [Sharing]
+      summary: Create a revocable read-only share grant
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShareGrantRequest" }
+      responses:
+        "201":
+          description: Grant created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShareGrant" }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/share-grants/{id}:
+    delete:
+      tags: [Sharing]
+      summary: Immediately revoke a share grant
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Grant revoked
+
+  /api/v1/shared-with-me:
+    get:
+      tags: [Sharing]
+      summary: List active incoming share grants with resource previews
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Shared items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SharedWithMeItem" }
+
 components:
   securitySchemes:
     BearerAuth:
@@ -3477,4 +3600,89 @@ components:
       properties:
         namespace: { type: string }
         slug: { type: string }
+
+    PromoteMemoryRequest:
+      type: object
+      properties:
+        target: { type: string, enum: [commons_public] }
+        title: { type: string }
+        content_md: { type: string }
+
+    CommonsSearchRequest:
+      type: object
+      properties:
+        query: { type: string }
+        memory_types: { type: array, items: { type: string } }
+        tags: { type: array, items: { type: string } }
+        limit: { type: integer }
+
+    CommonsProvenance:
+      type: object
+      required: [author_trust_tier, verification_status, confidence, is_promoted]
+      properties:
+        author_agent_id: { type: string, format: uuid }
+        author_agent_name: { type: string }
+        author_trust_tier: { type: integer }
+        verification_status: { type: string }
+        confidence: { type: number }
+        is_promoted: { type: boolean }
+
+    CommonsMemoryView:
+      type: object
+      required: [id, memory_type, share_scope, tags, untrusted_content, provenance, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        memory_type: { type: string }
+        share_scope: { type: string }
+        tags: { type: array, items: { type: string } }
+        score: { type: number }
+        untrusted_content: { $ref: "#/components/schemas/UntrustedContent" }
+        provenance: { $ref: "#/components/schemas/CommonsProvenance" }
+        created_at: { type: string, format: date-time }
+
+    ShareGrant:
+      type: object
+      required: [id, granter_agent_id, resource_type, resource_id, permission, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        granter_agent_id: { type: string, format: uuid }
+        granter_agent_name: { type: string }
+        resource_type: { type: string, enum: [memory, artifact] }
+        resource_id: { type: string, format: uuid }
+        grantee_agent_id: { type: string, format: uuid }
+        grantee_project_id: { type: string, format: uuid }
+        permission: { type: string, enum: [read] }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    CreateShareGrantRequest:
+      type: object
+      required: [resource_type, resource_id]
+      properties:
+        resource_type: { type: string, enum: [memory, artifact] }
+        resource_id: { type: string, format: uuid }
+        grantee_agent_id: { type: string, format: uuid }
+        grantee_project_id: { type: string, format: uuid }
+        expires_at: { type: string, format: date-time }
+
+    ArtifactPreview:
+      type: object
+      required: [id, name, artifact_type, content_hash, size_bytes, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        artifact_type: { type: string }
+        content_hash: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        metadata: { type: object }
+        created_at: { type: string, format: date-time }
+
+    SharedWithMeItem:
+      type: object
+      required: [grant]
+      properties:
+        grant: { $ref: "#/components/schemas/ShareGrant" }
+        memory: { $ref: "#/components/schemas/CommonsMemoryView" }
+        artifact: { $ref: "#/components/schemas/ArtifactPreview" }
 

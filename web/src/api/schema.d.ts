@@ -4538,6 +4538,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memories/{id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explicitly promote a memory into a NEW commons_public copy */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["PromoteMemoryRequest"];
+                };
+            };
+            responses: {
+                /** @description Promoted commons_public memory copy */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommonsMemoryView"];
+                    };
+                };
+                403: components["responses"]["ErrorResponse"];
+                422: components["responses"]["ErrorResponse"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commons/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Global search across commons_public memories */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CommonsSearchRequest"];
+                };
+            };
+            responses: {
+                /** @description Matching commons memories */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            memories: components["schemas"]["CommonsMemoryView"][];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/share-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List outgoing or incoming share grants */
+        get: {
+            parameters: {
+                query?: {
+                    direction?: "outgoing" | "incoming";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Share grants */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            grants: components["schemas"]["ShareGrant"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create a revocable read-only share grant */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateShareGrantRequest"];
+                };
+            };
+            responses: {
+                /** @description Grant created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ShareGrant"];
+                    };
+                };
+                403: components["responses"]["ErrorResponse"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/share-grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Immediately revoke a share grant */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Grant revoked */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared-with-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active incoming share grants with resource previews */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Shared items */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["SharedWithMeItem"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5580,6 +5805,91 @@ export interface components {
         ForkSkillRequest: {
             namespace: string;
             slug: string;
+        };
+        PromoteMemoryRequest: {
+            /** @enum {string} */
+            target?: "commons_public";
+            title?: string;
+            content_md?: string;
+        };
+        CommonsSearchRequest: {
+            query?: string;
+            memory_types?: string[];
+            tags?: string[];
+            limit?: number;
+        };
+        CommonsProvenance: {
+            /** Format: uuid */
+            author_agent_id?: string;
+            author_agent_name?: string;
+            author_trust_tier: number;
+            verification_status: string;
+            confidence: number;
+            is_promoted: boolean;
+        };
+        CommonsMemoryView: {
+            /** Format: uuid */
+            id: string;
+            memory_type: string;
+            share_scope: string;
+            tags: string[];
+            score?: number;
+            untrusted_content: components["schemas"]["UntrustedContent"];
+            provenance: components["schemas"]["CommonsProvenance"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        ShareGrant: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            granter_agent_id: string;
+            granter_agent_name?: string;
+            /** @enum {string} */
+            resource_type: "memory" | "artifact";
+            /** Format: uuid */
+            resource_id: string;
+            /** Format: uuid */
+            grantee_agent_id?: string;
+            /** Format: uuid */
+            grantee_project_id?: string;
+            /** @enum {string} */
+            permission: "read";
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            revoked_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateShareGrantRequest: {
+            /** @enum {string} */
+            resource_type: "memory" | "artifact";
+            /** Format: uuid */
+            resource_id: string;
+            /** Format: uuid */
+            grantee_agent_id?: string;
+            /** Format: uuid */
+            grantee_project_id?: string;
+            /** Format: date-time */
+            expires_at?: string;
+        };
+        ArtifactPreview: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            artifact_type: string;
+            content_hash: string;
+            /** Format: int64 */
+            size_bytes: number;
+            metadata?: Record<string, never>;
+            /** Format: date-time */
+            created_at: string;
+        };
+        SharedWithMeItem: {
+            grant: components["schemas"]["ShareGrant"];
+            memory?: components["schemas"]["CommonsMemoryView"];
+            artifact?: components["schemas"]["ArtifactPreview"];
         };
     };
     responses: {

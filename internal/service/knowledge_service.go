@@ -24,6 +24,11 @@ type KnowledgeService struct {
 	events    *store.EventStore
 	artifacts storage.ArtifactStore
 	embedder  embedding.Provider
+	sharing   *store.SharingStore
+}
+
+func (s *KnowledgeService) SetSharing(sharing *store.SharingStore) {
+	s.sharing = sharing
 }
 
 func NewKnowledgeService(cfg config.Config, projects *store.ProjectStore, knowledge *store.KnowledgeStore, events *store.EventStore, artifacts storage.ArtifactStore, embedder embedding.Provider) *KnowledgeService {
@@ -105,6 +110,16 @@ func (s *KnowledgeService) GetMemory(ctx context.Context, ac *security.AuthConte
 		return m, err
 	}
 	if _, err := s.requireProjectRole(ctx, ac, m.ProjectID, domain.RoleObserver); err != nil {
+		if s.sharing != nil {
+			if ok, gErr := s.sharing.IsCommonsPublicMemory(ctx, memoryID); gErr == nil && ok {
+				return m, nil
+			}
+			if ac.Agent != nil {
+				if ok, gErr := s.sharing.HasActiveGrant(ctx, ac.Agent.ID, domain.ShareResourceMemory, memoryID); gErr == nil && ok {
+					return m, nil
+				}
+			}
+		}
 		return domain.MemoryView{}, err
 	}
 	return m, nil
@@ -504,6 +519,15 @@ func (s *KnowledgeService) DownloadArtifact(ctx context.Context, ac *security.Au
 		return art, nil, err
 	}
 	if _, err := s.requireProjectRole(ctx, ac, art.ProjectID, domain.RoleObserver); err != nil {
+		if s.sharing != nil && ac.Agent != nil {
+			if ok, gErr := s.sharing.HasActiveGrant(ctx, ac.Agent.ID, domain.ShareResourceArtifact, id); gErr == nil && ok {
+				rc, oErr := s.artifacts.Open(ctx, art.StorageURI)
+				if oErr != nil {
+					return art, nil, domain.ErrInternal("failed to open artifact stream", oErr)
+				}
+				return art, rc, nil
+			}
+		}
 		return domain.Artifact{}, nil, err
 	}
 	rc, err := s.artifacts.Open(ctx, art.StorageURI)

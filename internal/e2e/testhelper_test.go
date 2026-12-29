@@ -56,7 +56,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 			workspace_agents, agent_capabilities, agents, workspace_members,
 			workspaces, user_sessions, user_identities, users, system_settings,
 			registration_challenges, agent_claims, agent_usage_daily, agent_storage_usage, agent_kv,
-			skill_verifications, skill_versions, skills
+			skill_verifications, skill_versions, skills, share_grants
 		RESTART IDENTITY CASCADE
 	`)
 	if err != nil {
@@ -106,6 +106,9 @@ func setupTestEnv(t *testing.T) *testEnv {
 	projSvc := service.NewProjectService(cfg, projStore, idStore, knStore, taskStore, evtStore)
 	trustSvc := service.NewTrustService(cfg, projStore, idStore, trustStore, embedding.NullProvider{})
 	orchSvc := service.NewOrchestrationService(cfg, projStore, taskStore, evtStore, trustStore, projSvc, nil)
+	sharingStore := store.NewSharingStore(db)
+	knowledgeSvc := service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artStore, embedding.NullProvider{})
+	knowledgeSvc.SetSharing(sharingStore)
 
 	router := httpapi.NewRouter(httpapi.ServerDeps{
 		Config:        cfg,
@@ -115,13 +118,14 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Identity:      service.NewIdentityService(cfg, idStore),
 		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
-		Knowledge:     service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artStore, embedding.NullProvider{}),
+		Knowledge:     knowledgeSvc,
 		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
 		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artStore, embedding.NullProvider{}),
 		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedding.NullProvider{}),
+		Sharing:       service.NewSharingService(cfg, sharingStore, projStore, embedding.NullProvider{}),
 	})
 
 	srv := httptest.NewServer(router)

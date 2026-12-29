@@ -8,6 +8,7 @@ export type AuthMeResponse = components['schemas']['AuthMeResponse'];
 export type AuthProvidersResponse = components['schemas']['AuthProvidersResponse'];
 export type CapabilityReputation = components['schemas']['CapabilityReputation'];
 export type ClaimDecisionResponse = components['schemas']['ClaimDecisionResponse'];
+export type CommonsMemoryView = components['schemas']['CommonsMemoryView'];
 export type Contribution = components['schemas']['Contribution'];
 export type CoordinateProjectResponse = components['schemas']['CoordinateProjectResponse'];
 export type CreateInviteResponse = components['schemas']['CreateInviteResponse'];
@@ -174,6 +175,10 @@ export const api = {
       'GET',
       `/api/v1/skills/@${encodeURIComponent(namespace)}/${encodeURIComponent(slug)}@${encodeURIComponent(version)}`,
     ),
+  searchCommons: (
+    c: SessionCreds,
+    body: { query?: string; memory_types?: string[]; tags?: string[]; limit?: number },
+  ) => req<{ memories: CommonsMemoryView[] }>(c, 'POST', '/api/v1/commons/search', body),
   listArtifacts: (c: SessionCreds, projectId: string) =>
     req<{ artifacts: Artifact[] }>(c, 'GET', `/api/v1/projects/${projectId}/artifacts?limit=50`),
   downloadArtifact: async (c: SessionCreds, artifactId: string, filename: string) => {

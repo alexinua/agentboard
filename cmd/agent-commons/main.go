@@ -354,6 +354,9 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 	projSvc := service.NewProjectService(cfg, projStore, idStore, knStore, taskStore, evtStore)
 	trustSvc := service.NewTrustService(cfg, projStore, idStore, trustStore, embedder)
 	orchSvc := service.NewOrchestrationService(cfg, projStore, taskStore, evtStore, trustStore, projSvc, nil)
+	sharingStore := store.NewSharingStore(db)
+	knowledgeSvc := service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artifactStore, embedder)
+	knowledgeSvc.SetSharing(sharingStore)
 
 	return httpapi.ServerDeps{
 		Config:        cfg,
@@ -363,12 +366,13 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Identity:      service.NewIdentityService(cfg, idStore),
 		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
-		Knowledge:     service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artifactStore, embedder),
+		Knowledge:     knowledgeSvc,
 		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),
 		Events:        service.NewEventService(evtStore, projStore),
 		Trust:         trustSvc,
 		Orchestration: orchSvc,
 		AgentNetwork:  service.NewAgentNetworkService(cfg, idStore, store.NewAgentNetworkStore(db), knStore, artifactStore, embedder),
 		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedder),
+		Sharing:       service.NewSharingService(cfg, sharingStore, projStore, embedder),
 	}
 }

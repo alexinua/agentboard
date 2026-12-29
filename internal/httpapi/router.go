@@ -31,6 +31,7 @@ type ServerDeps struct {
 	Orchestration *service.OrchestrationService
 	AgentNetwork  *service.AgentNetworkService
 	Skills        *service.SkillService
+	Sharing       *service.SharingService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -78,6 +79,7 @@ func NewRouter(d ServerDeps) http.Handler {
 
 		AgentNetwork: d.AgentNetwork,
 		Skills:       d.Skills,
+		Sharing:      d.Sharing,
 	})
 	r.Group(func(mr chi.Router) {
 		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
@@ -196,6 +198,16 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Get("/skills/{namespace}/{slug}/versions", skillH.ListVersions)
 				auth.Post("/skills/{namespace}/{slug}/withdraw", skillH.Withdraw)
 				auth.Get("/skills/{namespace}/{slug_ver}", skillH.GetSkillOrVersion)
+			}
+
+			if d.Sharing != nil {
+				shareH := &SharingHandler{sharing: d.Sharing}
+				auth.Post("/memories/{id}/promote", shareH.PromoteMemory)
+				auth.Post("/commons/search", shareH.SearchCommons)
+				auth.Post("/share-grants", shareH.CreateGrant)
+				auth.Get("/share-grants", shareH.ListGrants)
+				auth.Delete("/share-grants/{id}", shareH.RevokeGrant)
+				auth.Get("/shared-with-me", shareH.SharedWithMe)
 			}
 
 			// Agents
