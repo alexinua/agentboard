@@ -411,6 +411,52 @@ func (s *TaskService) AssignTask(ctx context.Context, ac *security.AuthContext, 
 	return s.tasks.AssignTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
 }
 
+func (s *TaskService) ReopenTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ReopenTaskRequest) (domain.Task, []uuid.UUID, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, nil, err
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.Reason == "" {
+		return domain.Task{}, nil, domain.ErrValidation("REASON_REQUIRED", "reason is required when reopening a task for rework")
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, nil, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.Task{}, nil, err
+	}
+
+	allowed := ac.IsAdmin
+	if !allowed && ac.Agent != nil {
+		role, rErr := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if rErr != nil {
+			return domain.Task{}, nil, rErr
+		}
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleObserver); err != nil {
+			return domain.Task{}, nil, err
+		}
+		if domain.RoleAtLeast(role, domain.RoleMaintainer) {
+			allowed = true
+		} else if (t.OwnerAgentID != nil && *t.OwnerAgentID == ac.Agent.ID) ||
+			(t.ReviewerAgentID != nil && *t.ReviewerAgentID == ac.Agent.ID) {
+			allowed = true
+		} else if t.ParentTaskID != nil {
+			if parent, pErr := s.tasks.GetTask(ctx, *t.ParentTaskID); pErr == nil {
+				if (parent.OwnerAgentID != nil && *parent.OwnerAgentID == ac.Agent.ID) ||
+					(parent.ReviewerAgentID != nil && *parent.ReviewerAgentID == ac.Agent.ID) {
+					allowed = true
+				}
+			}
+		}
+	}
+	if !allowed {
+		return domain.Task{}, nil, domain.ErrForbidden("INSUFFICIENT_ROLE", "reopening a task requires maintainer+ role, task/epic owner, or assigned reviewer")
+	}
+	return s.tasks.ReopenTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), req)
+}
+
 func (s *TaskService) ApproveTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ApproveTaskRequest) (domain.Task, error) {
 	if err := ac.RequireNotTaskGrant(); err != nil {
 		return domain.Task{}, err

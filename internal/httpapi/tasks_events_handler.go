@@ -143,6 +143,28 @@ func (h *TasksHandler) Assign(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+func (h *TasksHandler) Reopen(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req domain.ReopenTaskRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	t, deps, err := h.tasks.ReopenTask(r.Context(), authOf(r), id, req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"task":                t,
+		"reopened_dependents": deps,
+	})
+}
+
 func (h *TasksHandler) Claim(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "id"), "id")
 	if err != nil {

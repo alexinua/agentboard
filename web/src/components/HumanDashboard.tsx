@@ -157,6 +157,24 @@ export function HumanDashboard({
     }
   };
 
+  const handleReopen = async (taskId: string) => {
+    if (!selectedId) return;
+    const reason = window.prompt('Reason for reopening / rework:');
+    if (!reason || !reason.trim()) return;
+    setError('');
+    try {
+      const res = await api.reopenTask(creds, taskId, reason.trim(), false);
+      const depNote =
+        res.reopened_dependents.length > 0
+          ? ` (${res.reopened_dependents.length} dependent task(s) also reopened)`
+          : '';
+      setNotice(`Task reopened for rework.${depNote}`);
+      await Promise.all([loadProjectDetail(selectedId), loadProjects()]);
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Reopen failed.');
+    }
+  };
+
   const handleReject = async (taskId: string) => {
     if (!selectedId) return;
     const reason = window.prompt('Optional rejection reason:', 'Off-topic for project goal');
@@ -555,7 +573,16 @@ export function HumanDashboard({
                                     <div className="task-list-desc">{t.result_summary_md}</div>
                                   )}
                                 </div>
-                                <span className="badge badge-verified">done</span>
+                                <div className="inline-row">
+                                  <span className="badge badge-verified">done</span>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => void handleReopen(t.id)}
+                                  >
+                                    Reopen
+                                  </button>
+                                </div>
                               </div>
                             ))}
                           </div>

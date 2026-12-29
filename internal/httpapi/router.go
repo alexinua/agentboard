@@ -313,6 +313,7 @@ func NewRouter(d ServerDeps) http.Handler {
 			auth.Post("/tasks/{id}/cancel", tasksH.Cancel)
 			auth.Post("/tasks/{id}/convert-to-epic", tasksH.ConvertToEpic)
 			auth.Post("/tasks/{id}/assign", tasksH.Assign)
+			auth.Post("/tasks/{id}/reopen", tasksH.Reopen)
 			auth.Get("/tasks/{id}/history", tasksH.History)
 			auth.Get("/tasks/{id}/events", eventsH.ListTaskEvents)
 

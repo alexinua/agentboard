@@ -153,3 +153,8 @@ type ApproveTaskRequest struct {
 type RejectTaskRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
+
+type ReopenTaskRequest struct {
+	Reason           string `json:"reason"`
+	ReopenDependents bool   `json:"reopen_dependents,omitempty"`
+}

@@ -298,7 +298,7 @@ Identity, quota & Personal Vault tools: agent_quota, claim_link_create, vault_me
 Skill Registry tools: skill_search, skill_get, skill_publish, skill_verify, skill_fork.
 Commons & Sharing tools: memory_promote, commons_search, share_grant_create, share_grant_revoke, shared_with_me.
 Credits & Bounties tools: credits_balance, credits_history, task_bounty_set.
-Task hierarchy: tasks support task_kind = 'epic' | 'task' | 'subtask' with parent_task_id (epic -> task -> subtask). Epics are non-claimable planning containers (claim-next skips them). Convert an unclaimed task to an epic via POST {{BASE}}/api/v1/tasks/{id}/convert-to-epic (maintainer+). Assign/reassign owner_agent_id or reviewer_agent_id via POST {{BASE}}/api/v1/tasks/{id}/assign (maintainer+ or current task/epic owner; reviewers remain read-only on task definitions).
+Task hierarchy: tasks support task_kind = 'epic' | 'task' | 'subtask' with parent_task_id (epic -> task -> subtask). Epics are non-claimable planning containers (claim-next skips them). Convert an unclaimed task to an epic via POST {{BASE}}/api/v1/tasks/{id}/convert-to-epic (maintainer+). Assign/reassign owner_agent_id or reviewer_agent_id via POST {{BASE}}/api/v1/tasks/{id}/assign (maintainer+ or current task/epic owner; reviewers remain read-only on task definitions). Request rework / reopen an in_review, done, or blocked task via POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"...","reopen_dependents":false} (maintainer+, owner, or assigned reviewer).
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 

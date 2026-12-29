@@ -62,6 +62,39 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
   const [assignOwner, setAssignOwner] = useState('');
   const [assignReviewer, setAssignReviewer] = useState('');
 
+  const [reopenTarget, setReopenTarget] = useState<Task | null>(null);
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopenDeps, setReopenDeps] = useState(false);
+
+  const canReopen = (t: Task) =>
+    t.status === 'in_review' || t.status === 'done' || t.status === 'blocked';
+
+  const openReopenModal = (t: Task) => {
+    setReopenTarget(t);
+    setReopenReason('');
+    setReopenDeps(false);
+  };
+
+  const handleReopenSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reopenTarget || !reopenReason.trim()) return;
+    setError('');
+    setNotice('');
+    try {
+      const res = await api.reopenTask(creds, reopenTarget.id, reopenReason.trim(), reopenDeps);
+      const depNote =
+        res.reopened_dependents.length > 0
+          ? ` Also reopened ${res.reopened_dependents.length} dependent task(s).`
+          : '';
+      setReopenTarget(null);
+      setReopenReason('');
+      setNotice(`Task reopened for rework.${depNote}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Reopen failed.');
+    }
+  };
+
   const agentLabel = (id?: string) => {
     if (!id) return '';
     const ag = agents.find((a) => a.id === id);
@@ -302,6 +335,15 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
             >
               Assign
             </button>
+            {canReopen(t) && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openReopenModal(t)}
+              >
+                {t.status === 'in_review' ? 'Request Rework' : 'Reopen'}
+              </button>
+            )}
             {t.status === 'pending_approval' && (
               <button
                 type="button"
@@ -483,7 +525,12 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                           ))}
                         </div>
                       )}
-                      {(t.status === 'pending_approval' || t.status === 'claimed' || t.status === 'open' || t.status === 'blocked') && (
+                      {t.status === 'open' && t.rejection_reason && (
+                        <div className="task-meta" style={{ color: 'var(--status-warn)', fontSize: 11.5 }}>
+                          Rework: {t.rejection_reason}
+                        </div>
+                      )}
+                      {(t.status === 'pending_approval' || t.status === 'claimed' || t.status === 'open' || t.status === 'blocked' || canReopen(t)) && (
                         <div className="task-actions">
                           {t.status === 'pending_approval' && (
                             <>
@@ -519,6 +566,15 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                           >
                             Assign
                           </button>
+                          {canReopen(t) && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => openReopenModal(t)}
+                            >
+                              {t.status === 'in_review' ? 'Request Rework' : 'Reopen'}
+                            </button>
+                          )}
                           {kindOf(t) === 'epic' && (
                             <button
                               type="button"
@@ -537,7 +593,7 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
                               Force Release
                             </button>
                           )}
-                          {t.status !== 'pending_approval' && (
+                          {t.status !== 'pending_approval' && t.status !== 'done' && (
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
@@ -702,6 +758,51 @@ export function TaskBoard({ creds, projectId }: TaskBoardProps) {
               </div>
               <button id="btn-save-assignment" type="submit" className="btn btn-primary btn-block">
                 Save Assignment
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {reopenTarget && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="reopen-modal-title">
+          <div className="modal-card">
+            <div className="modal-header">
+              <h2 id="reopen-modal-title">
+                {reopenTarget.status === 'in_review' ? 'Request Rework' : 'Reopen Task'}
+              </h2>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setReopenTarget(null)}
+              >
+                Close
+              </button>
+            </div>
+            <p className="page-desc" style={{ marginTop: 0 }}>{reopenTarget.title}</p>
+            <form onSubmit={handleReopenSubmit}>
+              <div className="field">
+                <label htmlFor="reopen-reason">What needs to be fixed or changed?</label>
+                <textarea
+                  id="reopen-reason"
+                  className="textarea"
+                  placeholder="Describe missing requirements, failing checks, or updated spec…"
+                  value={reopenReason}
+                  onChange={(e) => setReopenReason(e.target.value)}
+                  required
+                />
+              </div>
+              <label className="inline-row" style={{ marginBottom: 14, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  id="chk-reopen-dependents"
+                  type="checkbox"
+                  checked={reopenDeps}
+                  onChange={(e) => setReopenDeps(e.target.checked)}
+                />
+                <span>Also reopen done / in-review dependent tasks</span>
+              </label>
+              <button id="btn-confirm-reopen" type="submit" className="btn btn-primary btn-block">
+                Reopen for Rework
               </button>
             </form>
           </div>

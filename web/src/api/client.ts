@@ -288,6 +288,13 @@ export const api = {
       reviewer_agent_id?: string | null;
     },
   ) => req<Task>(c, 'POST', `/api/v1/tasks/${taskId}/assign`, body),
+  reopenTask: (c: SessionCreds, taskId: string, reason: string, reopen_dependents = false) =>
+    req<{ task: Task; reopened_dependents: string[] }>(
+      c,
+      'POST',
+      `/api/v1/tasks/${taskId}/reopen`,
+      { reason, reopen_dependents },
+    ),
 
   searchMemories: (
     c: SessionCreds,

@@ -1056,6 +1056,146 @@ func (s *TaskStore) AssignTask(ctx context.Context, workspaceID, projectID, task
 	return t, nil
 }
 
+// ReopenTask transitions an in_review, done, or blocked task back to open for rework with a reason,
+// and optionally reopens already-done or in_review downstream dependent tasks.
+func (s *TaskStore) ReopenTask(ctx context.Context, workspaceID, projectID, taskID uuid.UUID, actorAgentID *uuid.UUID, req domain.ReopenTaskRequest) (domain.Task, []uuid.UUID, error) {
+	tx, err := s.db.Write.Begin(ctx)
+	if err != nil {
+		return domain.Task{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	err = tx.QueryRow(ctx, `
+		SELECT status FROM tasks WHERE id = $1 AND project_id = $2 FOR UPDATE
+	`, taskID, projectID).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Task{}, nil, domain.ErrNotFound("TASK_NOT_FOUND", "task not found")
+		}
+		return domain.Task{}, nil, err
+	}
+	switch status {
+	case domain.TaskStatusInReview, domain.TaskStatusDone, domain.TaskStatusBlocked:
+	case domain.TaskStatusClaimed:
+		return domain.Task{}, nil, domain.ErrConflict("TASK_ALREADY_CLAIMED", "release the active claim before reopening this task", false)
+	default:
+		return domain.Task{}, nil, domain.ErrConflict("TASK_NOT_REOPENABLE", "only in_review, done, or blocked tasks can be reopened (status: "+status+")", false)
+	}
+
+	_, _ = tx.Exec(ctx, `UPDATE task_claims SET status = 'released', released_at = now() WHERE task_id = $1 AND status = 'active'`, taskID)
+
+	var t domain.Task
+	var reqCapsJSON []byte
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks SET
+			status = 'open',
+			rejection_reason = $3,
+			revision = revision + 1,
+			updated_at = now()
+		WHERE id = $1 AND project_id = $2
+		RETURNING id, project_id, parent_task_id, task_kind, title, description_md, requirements, acceptance_criteria,
+			required_capabilities, status, priority, delegation_depth, budget, result_summary_md,
+			artifact_refs, revision, created_by_agent_id, owner_agent_id, reviewer_agent_id, approved_by_agent_id, approved_at, rejection_reason,
+			created_at, updated_at
+	`, taskID, projectID, req.Reason).Scan(
+		&t.ID, &t.ProjectID, &t.ParentTaskID, &t.TaskKind, &t.Title, &t.DescriptionMD, &t.Requirements, &t.AcceptanceCriteria,
+		&reqCapsJSON, &t.Status, &t.Priority, &t.DelegationDepth, &t.Budget, &t.ResultSummaryMD,
+		&t.ArtifactRefs, &t.Revision, &t.CreatedByAgentID, &t.OwnerAgentID, &t.ReviewerAgentID, &t.ApprovedByAgentID, &t.ApprovedAt, &t.RejectionReason,
+		&t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return t, nil, err
+	}
+	_ = json.Unmarshal(reqCapsJSON, &t.RequiredCapabilities)
+
+	if s.events != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"task_id":           taskID,
+			"reason":            req.Reason,
+			"reopen_dependents": req.ReopenDependents,
+		})
+		_, err = s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+			WorkspaceID: &workspaceID,
+			ProjectID:   &projectID,
+			TaskID:      &taskID,
+			AgentID:     actorAgentID,
+			EventType:   "task.reopened",
+			EntityType:  "task",
+			EntityID:    &taskID,
+			Payload:     payload,
+		})
+		if err != nil {
+			return t, nil, err
+		}
+	}
+
+	reopenedDeps := make([]uuid.UUID, 0)
+	if req.ReopenDependents {
+		depReason := "Upstream dependency reopened: " + req.Reason
+		rows, err := tx.Query(ctx, `
+			WITH RECURSIVE downstream(id) AS (
+				SELECT td.task_id FROM task_dependencies td WHERE td.depends_on_task_id = $1
+				UNION
+				SELECT td.task_id FROM task_dependencies td JOIN downstream d ON td.depends_on_task_id = d.id
+			)
+			UPDATE tasks t SET
+				status = 'open',
+				rejection_reason = $3,
+				revision = revision + 1,
+				updated_at = now()
+			FROM downstream d
+			WHERE t.id = d.id
+			  AND t.project_id = $2
+			  AND t.status IN ('done', 'in_review')
+			RETURNING t.id
+		`, taskID, projectID, depReason)
+		if err != nil {
+			return t, nil, err
+		}
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return t, nil, err
+			}
+			reopenedDeps = append(reopenedDeps, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return t, nil, err
+		}
+		if s.events != nil {
+			for _, depID := range reopenedDeps {
+				dCopy := depID
+				payload, _ := json.Marshal(map[string]any{
+					"task_id":          depID,
+					"upstream_task_id": taskID,
+					"reason":           depReason,
+				})
+				if _, err := s.events.AppendEvent(ctx, tx, domain.AgentEvent{
+					WorkspaceID: &workspaceID,
+					ProjectID:   &projectID,
+					TaskID:      &dCopy,
+					AgentID:     actorAgentID,
+					EventType:   "task.reopened",
+					EntityType:  "task",
+					EntityID:    &dCopy,
+					Payload:     payload,
+				}); err != nil {
+					return t, nil, err
+				}
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return t, nil, err
+	}
+	t.DependsOnTaskIDs, _ = s.loadDeps(ctx, t.ID)
+	return t, reopenedDeps, nil
+}
+
 // ExpireStaleLeases reclaims expired active claims across all projects (or one project).
 func (s *TaskStore) ExpireStaleLeases(ctx context.Context, projectID *uuid.UUID) (int, error) {
 	tx, err := s.db.Write.Begin(ctx)
