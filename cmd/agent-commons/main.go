@@ -375,5 +375,6 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedder),
 		Sharing:       service.NewSharingService(cfg, sharingStore, projStore, embedder),
 		Credits:       service.NewCreditService(store.NewCreditStore(db), projStore, taskStore),
+		Billing:       service.NewBillingService(store.NewBillingStore(db), cfg.PublicBaseURL),
 	}
 }

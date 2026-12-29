@@ -21,6 +21,11 @@ type ProjectService struct {
 	knowledge *store.KnowledgeStore
 	tasks     *store.TaskStore
 	events    *store.EventStore
+	billing   *BillingService
+}
+
+func (s *ProjectService) SetBillingService(b *BillingService) {
+	s.billing = b
 }
 
 func NewProjectService(cfg config.Config, projects *store.ProjectStore, identity *store.IdentityStore, knowledge *store.KnowledgeStore, tasks *store.TaskStore, events *store.EventStore) *ProjectService {
@@ -180,6 +185,12 @@ func (s *ProjectService) CreateProject(ctx context.Context, ac *security.AuthCon
 			return domain.Project{}, err
 		}
 		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleWorker); err != nil {
+			return domain.Project{}, err
+		}
+	}
+
+	if s.billing != nil && !ac.IsAdmin {
+		if err := s.billing.CheckProjectQuota(ctx, ws.ID); err != nil {
 			return domain.Project{}, err
 		}
 	}

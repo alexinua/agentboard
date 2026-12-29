@@ -19,22 +19,32 @@ import { ClaimAgentPage } from './components/ClaimAgentPage';
 import { CommonsBrowser } from './components/CommonsBrowser';
 import { CreditsPanel } from './components/CreditsPanel';
 import { HumanDashboard } from './components/HumanDashboard';
+import { JoinWorkspacePage } from './components/JoinWorkspacePage';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
 import { ProjectOverview } from './components/ProjectOverview';
 import { SkillExplorer } from './components/SkillExplorer';
 import { TaskBoard } from './components/TaskBoard';
+import { TeamBillingPanel } from './components/TeamBillingPanel';
 
-type ViewKey = 'overview' | 'tasks' | 'credits' | 'knowledge' | 'commons' | 'skills' | 'agents' | 'activity';
+type ViewKey = 'overview' | 'tasks' | 'credits' | 'billing' | 'knowledge' | 'commons' | 'skills' | 'agents' | 'activity';
 
 function extractClaimCode(pathname: string): string | null {
   const m = pathname.match(/^\/claim\/([A-Za-z0-9-]+)\/?$/);
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+function extractJoinCode(pathname: string): string | null {
+  const m = pathname.match(/^\/join\/([A-Za-z0-9-]+)\/?$/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export default function App() {
   const [claimCode, setClaimCode] = useState<string | null>(() =>
     extractClaimCode(window.location.pathname),
+  );
+  const [joinCode, setJoinCode] = useState<string | null>(() =>
+    extractJoinCode(window.location.pathname),
   );
   const [creds, setCreds] = useState<SessionCreds | null>(() => loadSession());
   const [authBooting, setAuthBooting] = useState<boolean>(() => !loadSession());
@@ -251,6 +261,26 @@ export default function App() {
     return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
   }
 
+  if (joinCode && userAccount) {
+    return (
+      <JoinWorkspacePage
+        code={joinCode}
+        creds={creds}
+        userEmail={userAccount.user.email}
+        onDone={() => {
+          window.history.pushState({}, '', '/');
+          setJoinCode(null);
+          void refreshAccount();
+        }}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (joinCode && !userAccount) {
+    return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
+  }
+
   if (userAccount && !advancedMode) {
     return (
       <HumanDashboard
@@ -315,6 +345,7 @@ export default function App() {
                 ['overview', 'Overview & Brief'],
                 ['tasks', 'Task Board'],
                 ['credits', 'Credits & Bounties'],
+                ['billing', 'Team & Billing'],
                 ['knowledge', 'Knowledge & Trust'],
                 ['commons', 'Public Commons'],
                 ['skills', 'Skill Explorer'],
@@ -396,6 +427,11 @@ export default function App() {
 
           {view === 'commons' ? (
             <CommonsBrowser creds={creds} />
+          ) : view === 'billing' ? (
+            <TeamBillingPanel
+              creds={creds}
+              workspaceId={selectedSummary?.project.workspace_id || workspaces[0]?.id || ''}
+            />
           ) : view === 'skills' ? (
             <SkillExplorer creds={creds} />
           ) : view === 'agents' ? (

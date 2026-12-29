@@ -129,6 +129,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Skills:        service.NewSkillService(cfg, store.NewSkillStore(db), embedding.NullProvider{}),
 		Sharing:       service.NewSharingService(cfg, sharingStore, projStore, embedding.NullProvider{}),
 		Credits:       service.NewCreditService(store.NewCreditStore(db), projStore, taskStore),
+		Billing:       service.NewBillingService(store.NewBillingStore(db), "https://commons.test"),
 	})
 
 	srv := httptest.NewServer(router)

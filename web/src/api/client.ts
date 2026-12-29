@@ -383,3 +383,92 @@ export interface ProjectLedgerResponse {
   entries: LedgerEntryView[];
 }
 
+export interface BillingPlan {
+  code: string;
+  display_name: string;
+  price_monthly_cents: number;
+  currency: string;
+  max_seats: number;
+  max_projects: number;
+  max_agents: number;
+  max_storage_mb: number;
+  active: boolean;
+  sort_order: number;
+}
+
+export interface WorkspaceSubscription {
+  workspace_id: string;
+  plan_code: string;
+  status: string;
+  billing_provider: string;
+  billing_email: string;
+  tax_id: string;
+  current_period_end?: string;
+}
+
+export interface WorkspaceUsage {
+  seats_used: number;
+  projects_used: number;
+  agents_used: number;
+  storage_bytes: number;
+}
+
+export interface WorkspaceBillingResponse {
+  workspace_id: string;
+  plan: BillingPlan;
+  subscription: WorkspaceSubscription;
+  usage: WorkspaceUsage;
+}
+
+export interface WorkspaceMemberView {
+  workspace_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  created_at: string;
+}
+
+export interface MemberInviteResponse {
+  id: string;
+  workspace_id: string;
+  invited_email?: string;
+  role: string;
+  invite_code: string;
+  join_url: string;
+  max_uses: number;
+  expires_at: string;
+}
+
+export const billingApi = {
+  listPlans: () => req<{ plans: BillingPlan[] }>(COOKIE_CREDS, 'GET', '/api/v1/billing/plans'),
+  getWorkspaceBilling: (c: SessionCreds, workspaceId: string) =>
+    req<WorkspaceBillingResponse>(c, 'GET', `/api/v1/workspaces/${workspaceId}/billing`),
+  updateBillingProfile: (c: SessionCreds, workspaceId: string, billing_email: string, tax_id: string) =>
+    req<WorkspaceSubscription>(c, 'PATCH', `/api/v1/workspaces/${workspaceId}/billing`, {
+      billing_email,
+      tax_id,
+    }),
+  listMembers: (c: SessionCreds, workspaceId: string) =>
+    req<{ members: WorkspaceMemberView[] }>(c, 'GET', `/api/v1/workspaces/${workspaceId}/members`),
+  createMemberInvite: (
+    c: SessionCreds,
+    workspaceId: string,
+    body: { invited_email?: string; role: 'admin' | 'member' | 'observer'; max_uses?: number; expires_in_hours?: number },
+  ) => req<MemberInviteResponse>(c, 'POST', `/api/v1/workspaces/${workspaceId}/member-invites`, body),
+  acceptMemberInvite: (c: SessionCreds, code: string) =>
+    req<{ workspace_id: string; role: string }>(
+      c,
+      'POST',
+      `/api/v1/member-invites/${encodeURIComponent(code)}/accept`,
+    ),
+  removeMember: (c: SessionCreds, workspaceId: string, userId: string) =>
+    req<{ removed: boolean }>(c, 'DELETE', `/api/v1/workspaces/${workspaceId}/members/${userId}`),
+  adminSetPlan: (c: SessionCreds, workspaceId: string, plan_code: string, status = 'active') =>
+    req<WorkspaceBillingResponse>(c, 'POST', `/api/v1/admin/workspaces/${workspaceId}/plan`, {
+      plan_code,
+      status,
+    }),
+};
+
+

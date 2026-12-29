@@ -33,6 +33,7 @@ type ServerDeps struct {
 	Skills        *service.SkillService
 	Sharing       *service.SharingService
 	Credits       *service.CreditService
+	Billing       *service.BillingService
 }
 
 func NewRouter(d ServerDeps) http.Handler {
@@ -154,6 +155,11 @@ func NewRouter(d ServerDeps) http.Handler {
 			api.Post("/agents/self-register", netH.SelfRegister)
 		}
 
+		if d.Billing != nil {
+			billPubH := &BillingHandler{billing: d.Billing}
+			api.Get("/billing/plans", billPubH.ListPlans)
+		}
+
 		api.Group(func(auth chi.Router) {
 			auth.Use(RequireAuthMiddleware)
 
@@ -218,6 +224,20 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Post("/tasks/{id}/bounty", creditH.SetTaskBounty)
 				auth.Get("/projects/{id}/ledger", creditH.ProjectLedger)
 				auth.Post("/admin/credits/mint", creditH.AdminMint)
+			}
+
+			if d.Billing != nil {
+				if d.Projects != nil {
+					d.Projects.SetBillingService(d.Billing)
+				}
+				billH := &BillingHandler{billing: d.Billing}
+				auth.Get("/workspaces/{id}/billing", billH.GetWorkspaceBilling)
+				auth.Patch("/workspaces/{id}/billing", billH.UpdateBillingProfile)
+				auth.Get("/workspaces/{id}/members", billH.ListMembers)
+				auth.Post("/workspaces/{id}/member-invites", billH.CreateMemberInvite)
+				auth.Delete("/workspaces/{id}/members/{user_id}", billH.RemoveMember)
+				auth.Post("/member-invites/{code}/accept", billH.AcceptMemberInvite)
+				auth.Post("/admin/workspaces/{id}/plan", billH.AdminSetPlan)
 			}
 
 			// Agents
