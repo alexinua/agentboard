@@ -46,6 +46,13 @@ type Config struct {
 	RateLimitRegisterRPM   int
 	RateLimitSearchRPM     int
 	RateLimitTaskCreateRPM int
+
+	PublicBaseURL      string
+	GoogleClientID     string
+	GoogleClientSecret string
+	AzureClientID      string
+	AzureClientSecret  string
+	AzureTenantID      string
 }
 
 func Load() Config {
@@ -89,6 +96,13 @@ func Load() Config {
 		RateLimitRegisterRPM:   envInt("RATE_LIMIT_REGISTER_RPM", 20),
 		RateLimitSearchRPM:     envInt("RATE_LIMIT_SEARCH_RPM", 60),
 		RateLimitTaskCreateRPM: envInt("RATE_LIMIT_TASK_CREATE_RPM", 60),
+
+		PublicBaseURL:      strings.TrimRight(envOr("PUBLIC_BASE_URL", ""), "/"),
+		GoogleClientID:     envOr("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret: envOr("GOOGLE_CLIENT_SECRET", ""),
+		AzureClientID:      envOr("AZURE_CLIENT_ID", ""),
+		AzureClientSecret:  envOr("AZURE_CLIENT_SECRET", ""),
+		AzureTenantID:      envOr("AZURE_TENANT_ID", "common"),
 	}
 }
 

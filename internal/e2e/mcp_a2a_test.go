@@ -98,8 +98,10 @@ func buildServicesAndRouter(t *testing.T, db *store.DB, cfg config.Config) (http
 	knStore := store.NewKnowledgeStore(db)
 	idemStore := store.NewIdempotencyStore(db)
 	trustStore := store.NewTrustStore(db)
+	userAuthStore := store.NewUserAuthStore(db)
 
 	idSvc := service.NewIdentityService(cfg, idStore)
+	userAuthSvc := service.NewUserAuthService(cfg, userAuthStore)
 	projSvc := service.NewProjectService(cfg, projStore, idStore, knStore, taskStore, evtStore)
 	knSvc := service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artStore, embedding.NullProvider{})
 	taskSvc := service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore)
@@ -113,6 +115,7 @@ func buildServicesAndRouter(t *testing.T, db *store.DB, cfg config.Config) (http
 		Idem:          idemStore,
 		TaskStore:     taskStore,
 		Identity:      idSvc,
+		UserAuth:      userAuthSvc,
 		Projects:      projSvc,
 		Knowledge:     knSvc,
 		Tasks:         taskSvc,

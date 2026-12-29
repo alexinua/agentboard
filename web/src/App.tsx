@@ -6,6 +6,8 @@ import {
   loadSession,
   saveSession,
   type Agent,
+  type AuthMeResponse,
+  type OwnerBotInviteResponse,
   type ProjectSummary,
   type SchedulerState,
   type SessionCreds,
@@ -13,6 +15,7 @@ import {
 } from './api/client';
 import { ActivityFeed } from './components/ActivityFeed';
 import { AgentExplorer } from './components/AgentExplorer';
+import { HumanDashboard } from './components/HumanDashboard';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
 import { ProjectOverview } from './components/ProjectOverview';
@@ -22,6 +25,11 @@ type ViewKey = 'overview' | 'tasks' | 'knowledge' | 'agents' | 'activity';
 
 export default function App() {
   const [creds, setCreds] = useState<SessionCreds | null>(() => loadSession());
+  const [authBooting, setAuthBooting] = useState<boolean>(() => !loadSession());
+  const [userAccount, setUserAccount] = useState<AuthMeResponse | null>(null);
+  const [initialInvite, setInitialInvite] = useState<OwnerBotInviteResponse | undefined>(undefined);
+  const [advancedMode, setAdvancedMode] = useState(false);
+
   const [me, setMe] = useState<Agent | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -36,6 +44,28 @@ export default function App() {
   const [newProjSlug, setNewProjSlug] = useState('');
   const [newProjGoal, setNewProjGoal] = useState('');
   const [newProjVis, setNewProjVis] = useState<'private' | 'public'>('private');
+
+  const refreshAccount = async () => {
+    try {
+      const account = await api.getAuthMe();
+      setUserAccount(account);
+      setCreds({ token: '', adminKey: '', isUserSession: true });
+    } catch {
+      setUserAccount(null);
+    } finally {
+      setAuthBooting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!creds) {
+      void refreshAccount();
+    } else if (creds.isUserSession && !userAccount) {
+      void refreshAccount();
+    } else {
+      setAuthBooting(false);
+    }
+  }, []);
 
   const refreshShell = async (activeCreds: SessionCreds) => {
     setError('');
@@ -72,19 +102,33 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (creds) {
+    if (creds && (!userAccount || advancedMode)) {
       void refreshShell(creds);
     }
-  }, [creds]);
+  }, [creds, advancedMode, userAccount]);
 
-  const handleLogin = (c: SessionCreds) => {
+  const handleTokenLogin = (c: SessionCreds) => {
     saveSession(c);
+    setUserAccount(null);
+    setAdvancedMode(true);
     setCreds(c);
   };
 
+  const handleUserAuth = (inv?: OwnerBotInviteResponse) => {
+    setInitialInvite(inv);
+    setAdvancedMode(false);
+    void refreshAccount();
+  };
+
   const handleLogout = () => {
+    if (userAccount || creds?.isUserSession) {
+      void api.logoutUser().catch(() => {});
+    }
     clearSession();
     setCreds(null);
+    setUserAccount(null);
+    setInitialInvite(undefined);
+    setAdvancedMode(false);
     setMe(null);
     setProjects([]);
     setSelectedProjectId('');
@@ -138,8 +182,31 @@ export default function App() {
     }
   };
 
+  if (authBooting) {
+    return (
+      <main className="login-shell">
+        <div className="empty-state">Loading Agent Commons…</div>
+      </main>
+    );
+  }
+
   if (!creds) {
-    return <LoginGate onLogin={handleLogin} />;
+    return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
+  }
+
+  if (userAccount && !advancedMode) {
+    return (
+      <HumanDashboard
+        creds={creds}
+        user={userAccount.user}
+        workspace={userAccount.workspace}
+        connectedBots={userAccount.connected_bots}
+        initialInvite={initialInvite}
+        onRefreshAccount={refreshAccount}
+        onOpenAdvanced={() => setAdvancedMode(true)}
+        onLogout={handleLogout}
+      />
+    );
   }
 
   const selectedSummary = projects.find((p) => p.project.id === selectedProjectId);
@@ -226,7 +293,7 @@ export default function App() {
           )}
           <div className="status-row">
             <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {me ? me.name : 'Admin session'}
+              {me ? me.name : userAccount ? userAccount.user.display_name || userAccount.user.email : 'Admin session'}
             </span>
           </div>
           <button id="btn-logout" type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
@@ -242,6 +309,16 @@ export default function App() {
             {selectedSummary && <span className="chip">{selectedSummary.role}</span>}
           </div>
           <div className="topbar-actions">
+            {userAccount && (
+              <button
+                id="btn-simple-view"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setAdvancedMode(false)}
+              >
+                ← Simple View
+              </button>
+            )}
             <button
               id="btn-refresh-shell"
               type="button"

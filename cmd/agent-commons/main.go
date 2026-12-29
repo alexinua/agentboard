@@ -345,6 +345,7 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 	knStore := store.NewKnowledgeStore(db)
 	idemStore := store.NewIdempotencyStore(db)
 	trustStore := store.NewTrustStore(db)
+	userAuthStore := store.NewUserAuthStore(db)
 
 	projSvc := service.NewProjectService(cfg, projStore, idStore, knStore, taskStore, evtStore)
 	trustSvc := service.NewTrustService(cfg, projStore, idStore, trustStore, embedder)
@@ -356,6 +357,7 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Idem:          idemStore,
 		TaskStore:     taskStore,
 		Identity:      service.NewIdentityService(cfg, idStore),
+		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
 		Knowledge:     service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artifactStore, embedder),
 		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),

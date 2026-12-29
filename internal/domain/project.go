@@ -34,9 +34,12 @@ type Project struct {
 }
 
 type ProjectSummary struct {
-	Project        Project `json:"project"`
-	Role           string  `json:"role"`
-	OpenTasksCount int     `json:"open_tasks_count"`
+	Project              Project `json:"project"`
+	Role                 string  `json:"role"`
+	PendingApprovalCount int     `json:"pending_approval_count"`
+	OpenTasksCount       int     `json:"open_tasks_count"`
+	InProgressCount      int     `json:"in_progress_count"`
+	DoneTasksCount       int     `json:"done_tasks_count"`
 }
 
 type InviteCode struct {

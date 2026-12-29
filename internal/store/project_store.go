@@ -364,7 +364,10 @@ func (s *ProjectStore) ListAccessibleProjects(ctx context.Context, agentID *uuid
 			SELECT p.id, p.workspace_id, p.region, p.name, p.slug, p.description, p.goal, p.brief_md, p.repo_url,
 				p.visibility, p.status, p.revision, p.settings, p.created_by, p.created_by_agent_id, p.created_at, p.updated_at,
 				'owner' AS role,
-				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'open') AS open_tasks_count
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'pending_approval') AS pending_approval_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'open') AS open_tasks_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status IN ('claimed', 'in_review')) AS in_progress_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_tasks_count
 			FROM projects p
 			ORDER BY p.updated_at DESC
 		`)
@@ -373,7 +376,10 @@ func (s *ProjectStore) ListAccessibleProjects(ctx context.Context, agentID *uuid
 			SELECT p.id, p.workspace_id, p.region, p.name, p.slug, p.description, p.goal, p.brief_md, p.repo_url,
 				p.visibility, p.status, p.revision, p.settings, p.created_by, p.created_by_agent_id, p.created_at, p.updated_at,
 				COALESCE(pa.role, wa.role, 'observer') AS role,
-				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'open') AS open_tasks_count
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'pending_approval') AS pending_approval_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'open') AS open_tasks_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status IN ('claimed', 'in_review')) AS in_progress_count,
+				(SELECT COUNT(*)::int FROM tasks t WHERE t.project_id = p.id AND t.status = 'done') AS done_tasks_count
 			FROM projects p
 			JOIN workspaces w ON w.id = p.workspace_id
 			LEFT JOIN project_agents pa ON pa.project_id = p.id AND pa.agent_id = $1
@@ -400,7 +406,7 @@ func (s *ProjectStore) ListAccessibleProjects(ctx context.Context, agentID *uuid
 			&ps.Project.Description, &ps.Project.Goal, &ps.Project.BriefMD, &ps.Project.RepoURL,
 			&ps.Project.Visibility, &ps.Project.Status, &ps.Project.Revision, &ps.Project.Settings,
 			&ps.Project.CreatedBy, &ps.Project.CreatedByAgentID, &ps.Project.CreatedAt, &ps.Project.UpdatedAt,
-			&ps.Role, &ps.OpenTasksCount,
+			&ps.Role, &ps.PendingApprovalCount, &ps.OpenTasksCount, &ps.InProgressCount, &ps.DoneTasksCount,
 		); err != nil {
 			return nil, err
 		}

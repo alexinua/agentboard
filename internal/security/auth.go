@@ -11,11 +11,13 @@ import (
 
 type authContextKey struct{}
 
-// AuthContext carries the authenticated caller (admin key and/or agent token).
+// AuthContext carries the authenticated caller (admin key, human session cookie, and/or agent token).
 type AuthContext struct {
-	IsAdmin bool
-	Agent   *domain.Agent
-	Token   *domain.AgentToken
+	IsAdmin    bool
+	FromCookie bool
+	User       *domain.User
+	Agent      *domain.Agent
+	Token      *domain.AgentToken
 }
 
 func WithAuthContext(ctx context.Context, ac *AuthContext) context.Context {
@@ -33,8 +35,11 @@ func (a *AuthContext) ActorScope() string {
 	if a == nil {
 		return "anonymous"
 	}
-	if a.Agent != nil && a.Token != nil {
+	if a.Agent != nil && a.Token != nil && !a.FromCookie {
 		return "token:" + a.Token.ID.String()
+	}
+	if a.User != nil {
+		return "user:" + a.User.ID.String()
 	}
 	if a.IsAdmin {
 		return "admin"

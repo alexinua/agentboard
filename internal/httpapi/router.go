@@ -22,6 +22,7 @@ type ServerDeps struct {
 	Idem          *store.IdempotencyStore
 	TaskStore     *store.TaskStore
 	Identity      *service.IdentityService
+	UserAuth      *service.UserAuthService
 	Projects      *service.ProjectService
 	Knowledge     *service.KnowledgeService
 	Tasks         *service.TaskService
@@ -55,6 +56,15 @@ func NewRouter(d ServerDeps) http.Handler {
 	r.Get("/llms.txt", discoveryGuideHandler("text/plain; charset=utf-8"))
 	r.Get("/SKILL.md", discoveryGuideHandler("text/markdown; charset=utf-8"))
 
+	var userAuthH *UserAuthHandler
+	if d.UserAuth != nil {
+		userAuthH = &UserAuthHandler{cfg: d.Config, userAuth: d.UserAuth}
+		r.Get("/auth/google/start", userAuthH.OAuthStart("google"))
+		r.Get("/auth/google/callback", userAuthH.OAuthCallback("google"))
+		r.Get("/auth/azure/start", userAuthH.OAuthStart("azure"))
+		r.Get("/auth/azure/callback", userAuthH.OAuthCallback("azure"))
+	}
+
 	// Stateless remote MCP server (Streamable HTTP) behind Bearer/Admin auth.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Deps{
 		Config:    d.Config,
@@ -65,7 +75,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		Events:    d.Events,
 	})
 	r.Group(func(mr chi.Router) {
-		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
 		mr.Use(RateLimitMiddleware(d.Config, limiter))
 		mr.Use(RequireAuthMiddleware)
 		mr.Use(func(next http.Handler) http.Handler {
@@ -93,7 +103,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		Knowledge: d.Knowledge,
 	}
 	r.Group(func(ar chi.Router) {
-		ar.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		ar.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
 		ar.Use(RateLimitMiddleware(d.Config, limiter))
 		ar.Use(RequireAuthMiddleware)
 		ar.Get("/a2a/agents/{agent_id}/card.json", a2a.AgentCardHandler(d.Identity, nil))
@@ -110,9 +120,17 @@ func NewRouter(d ServerDeps) http.Handler {
 	orchH := &OrchestrationHandler{orch: d.Orchestration}
 
 	r.Route("/api/v1", func(api chi.Router) {
-		api.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		api.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
 		api.Use(RateLimitMiddleware(d.Config, limiter))
 		api.Use(IdempotencyMiddleware(d.Idem))
+
+		if userAuthH != nil {
+			api.Get("/auth/providers", userAuthH.Providers)
+			api.Post("/auth/register", userAuthH.RegisterEmail)
+			api.Post("/auth/login", userAuthH.LoginEmail)
+			api.Post("/auth/logout", userAuthH.Logout)
+			api.Post("/agents/claim-workspace", userAuthH.ClaimWorkspace)
+		}
 
 		// Registration allows anonymous call when ALLOW_EXTERNAL_AGENT_REGISTRATION=true, or admin key.
 		// /agents/join allows any unauthenticated agent holding a valid project invite code (AC-XXXX-XXXX).
@@ -121,6 +139,11 @@ func NewRouter(d ServerDeps) http.Handler {
 
 		api.Group(func(auth chi.Router) {
 			auth.Use(RequireAuthMiddleware)
+
+			if userAuthH != nil {
+				auth.Get("/auth/me", userAuthH.Me)
+				auth.Post("/auth/owner-bot-invite", userAuthH.CreateOwnerBotInvite)
+			}
 
 			// Agents
 			auth.Get("/agents/me", agentsH.GetMe)

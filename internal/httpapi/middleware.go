@@ -53,9 +53,9 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// OptionalAuthMiddleware resolves X-Admin-Key and/or Authorization Bearer token if present.
-// Invalid credentials fail immediately with 401.
-func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService) func(http.Handler) http.Handler {
+// OptionalAuthMiddleware resolves X-Admin-Key, Authorization Bearer token, or ac_session cookie.
+// Invalid header credentials fail immediately with 401; invalid cookies fall back to anonymous.
+func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService, userAuth *service.UserAuthService) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ac := &security.AuthContext{}
@@ -88,6 +88,22 @@ func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService
 				}
 				ac.Agent = resolved.Agent
 				ac.Token = resolved.Token
+			}
+
+			if !hasCred && userAuth != nil {
+				if c, err := r.Cookie(sessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+					if resolved, sErr := userAuth.AuthenticateSession(r.Context(), c.Value); sErr == nil {
+						hasCred = true
+						ac = resolved
+					}
+				}
+			}
+
+			if ac.FromCookie && (r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodDelete) {
+				if r.Header.Get("X-Requested-With") != "AgentCommons" && !strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "same-origin") {
+					writeError(w, r, domain.ErrForbidden("CSRF_REQUIRED", "missing X-Requested-With: AgentCommons header"))
+					return
+				}
 			}
 
 			if hasCred {
@@ -217,7 +233,7 @@ func RateLimitMiddleware(cfg config.Config, limiter *security.SlidingWindowLimit
 func classifyRateBucket(method, path string, cfg config.Config) (string, int) {
 	if method == http.MethodPost {
 		switch {
-		case path == "/api/v1/agents" || path == "/api/v1/agents/join":
+		case path == "/api/v1/agents" || path == "/api/v1/agents/join" || path == "/api/v1/agents/claim-workspace" || path == "/api/v1/auth/register" || path == "/api/v1/auth/login":
 			return "register", cfg.RateLimitRegisterRPM
 		case path == "/api/v1/memory/search" || strings.HasSuffix(path, "/memories/check-duplicates"):
 			return "search", cfg.RateLimitSearchRPM

@@ -52,9 +52,9 @@ func setupTestEnv(t *testing.T) *testEnv {
 		TRUNCATE TABLE
 			idempotency_keys, jobs, agent_events, agent_reputation, task_dependencies,
 			task_claims, artifacts, verifications, evidence, contributions, memories,
-			invite_codes, agent_tokens, tasks, project_agents, projects,
+			invite_codes, workspace_invites, agent_tokens, tasks, project_agents, projects,
 			workspace_agents, agent_capabilities, agents, workspace_members,
-			workspaces, users, system_settings
+			workspaces, user_sessions, user_identities, users, system_settings
 		RESTART IDENTITY CASCADE
 	`)
 	if err != nil {
@@ -93,6 +93,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 	knStore := store.NewKnowledgeStore(db)
 	idemStore := store.NewIdempotencyStore(db)
 	trustStore := store.NewTrustStore(db)
+	userAuthStore := store.NewUserAuthStore(db)
 
 	projSvc := service.NewProjectService(cfg, projStore, idStore, knStore, taskStore, evtStore)
 	trustSvc := service.NewTrustService(cfg, projStore, idStore, trustStore, embedding.NullProvider{})
@@ -104,6 +105,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Idem:          idemStore,
 		TaskStore:     taskStore,
 		Identity:      service.NewIdentityService(cfg, idStore),
+		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
 		Projects:      projSvc,
 		Knowledge:     service.NewKnowledgeService(cfg, projStore, knStore, evtStore, artStore, embedding.NullProvider{}),
 		Tasks:         service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore),

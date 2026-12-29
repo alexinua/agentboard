@@ -21,7 +21,7 @@
 		}
 	}
 
-	@backend path /api/* /a2a /a2a/* /.well-known/* /healthz /llms.txt /SKILL.md
+	@backend path /api/* /auth/* /a2a /a2a/* /.well-known/* /healthz /llms.txt /SKILL.md
 	handle @backend {
 		reverse_proxy api:8000
 	}

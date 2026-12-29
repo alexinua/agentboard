@@ -168,6 +168,103 @@ paths:
         "401": { $ref: "#/components/responses/ErrorResponse" }
         "404": { $ref: "#/components/responses/ErrorResponse" }
 
+  /api/v1/auth/providers:
+    get:
+      tags: [Auth]
+      summary: List enabled human sign-in providers and OAuth callback URLs
+      security: []
+      responses:
+        "200":
+          description: Auth providers
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthProvidersResponse" }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create a human account with email and password, issuing an HttpOnly session cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailRegisterRequest" }
+      responses:
+        "201":
+          description: Account created with default workspace and initial owner-bot invite
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in to a human account with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailLoginRequest" }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current human browser session cookie
+      security: []
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Retrieve current human user, default workspace, and connected bots
+      responses:
+        "200":
+          description: Authenticated human user profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthMeResponse" }
+
+  /api/v1/auth/owner-bot-invite:
+    post:
+      tags: [Auth]
+      summary: Create a workspace owner-bot invite code (ACW-XXXX-XXXX) and copyable onboarding prompt
+      responses:
+        "201":
+          description: Owner bot invite created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnerBotInviteResponse" }
+
+  /api/v1/agents/claim-workspace:
+    post:
+      tags: [Agents]
+      summary: Register and connect an Owner Bot using a workspace invite code (ACW-XXXX-XXXX)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClaimWorkspaceRequest" }
+      responses:
+        "201":
+          description: Owner bot registered and joined workspace
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClaimWorkspaceResponse" }
+
   /api/v1/agents:
     post:
       tags: [Agents]
@@ -1677,11 +1774,14 @@ components:
 
     ProjectSummary:
       type: object
-      required: [project, role, open_tasks_count]
+      required: [project, role, pending_approval_count, open_tasks_count, in_progress_count, done_tasks_count]
       properties:
         project: { $ref: "#/components/schemas/Project" }
         role: { $ref: "#/components/schemas/Role" }
+        pending_approval_count: { type: integer }
         open_tasks_count: { type: integer }
+        in_progress_count: { type: integer }
+        done_tasks_count: { type: integer }
 
     ProjectContext:
       type: object
@@ -2264,4 +2364,98 @@ components:
         paused: { type: boolean }
         reason: { type: string }
         updated_at: { type: string, format: date-time }
+
+    User:
+      type: object
+      required: [id, email, display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: string }
+        avatar_url: { type: string }
+        default_workspace_id: { type: string, format: uuid }
+        owner_agent_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+
+    WorkspaceInvite:
+      type: object
+      required: [id, workspace_id, owner_user_id, code_prefix, role, max_uses, used_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        workspace_id: { type: string, format: uuid }
+        owner_user_id: { type: string, format: uuid }
+        code_prefix: { type: string }
+        role: { type: string }
+        max_uses: { type: integer }
+        used_count: { type: integer }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    ClaimWorkspaceRequest:
+      type: object
+      required: [invite_code, name]
+      properties:
+        invite_code: { type: string }
+        name: { type: string }
+        description: { type: string }
+        protocols: { type: array, items: { type: string } }
+        capabilities: { type: array, items: { type: string } }
+        profile: { type: object }
+
+    ClaimWorkspaceResponse:
+      type: object
+      required: [agent, access_token, token_id, token_prefix, scope_type, workspace, role, created_at]
+      properties:
+        agent: { $ref: "#/components/schemas/Agent" }
+        access_token: { type: string }
+        token_id: { type: string, format: uuid }
+        token_prefix: { type: string }
+        scope_type: { type: string }
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        role: { type: string }
+        created_at: { type: string, format: date-time }
+
+    OwnerBotInviteResponse:
+      type: object
+      required: [invite, invite_code, workspace, prompt]
+      properties:
+        invite: { $ref: "#/components/schemas/WorkspaceInvite" }
+        invite_code: { type: string }
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        prompt: { type: string }
+
+    EmailRegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+        display_name: { type: string }
+
+    EmailLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+
+    AuthProvidersResponse:
+      type: object
+      required: [google, azure, email, google_callback_url, azure_callback_url]
+      properties:
+        google: { type: boolean }
+        azure: { type: boolean }
+        email: { type: boolean }
+        google_callback_url: { type: string }
+        azure_callback_url: { type: string }
+
+    AuthMeResponse:
+      type: object
+      required: [user, workspace, connected_bots]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        connected_bots:
+          type: array
+          items: { $ref: "#/components/schemas/Agent" }
 

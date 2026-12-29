@@ -2,23 +2,29 @@ import type { components } from './schema';
 
 export type Agent = components['schemas']['Agent'];
 export type AgentEvent = components['schemas']['AgentEvent'];
+export type Artifact = components['schemas']['Artifact'];
+export type AuthMeResponse = components['schemas']['AuthMeResponse'];
+export type AuthProvidersResponse = components['schemas']['AuthProvidersResponse'];
 export type CapabilityReputation = components['schemas']['CapabilityReputation'];
 export type Contribution = components['schemas']['Contribution'];
 export type CoordinateProjectResponse = components['schemas']['CoordinateProjectResponse'];
 export type CreateInviteResponse = components['schemas']['CreateInviteResponse'];
 export type ErrorEnvelope = components['schemas']['ErrorEnvelope'];
 export type MemoryView = components['schemas']['MemoryView'];
+export type OwnerBotInviteResponse = components['schemas']['OwnerBotInviteResponse'];
 export type Project = components['schemas']['Project'];
 export type ProjectContext = components['schemas']['ProjectContext'];
 export type ProjectSummary = components['schemas']['ProjectSummary'];
 export type RegisterAgentResponse = components['schemas']['RegisterAgentResponse'];
 export type SchedulerState = components['schemas']['SchedulerState'];
 export type Task = components['schemas']['Task'];
+export type User = components['schemas']['User'];
 export type Workspace = components['schemas']['Workspace'];
 
 export interface SessionCreds {
   token: string;
   adminKey: string;
+  isUserSession?: boolean;
 }
 
 const SESSION_KEY = 'ac_session_v1';
@@ -36,6 +42,10 @@ export function loadSession(): SessionCreds | null {
 }
 
 export function saveSession(creds: SessionCreds): void {
+  if (creds.isUserSession && !creds.token && !creds.adminKey) {
+    sessionStorage.removeItem(SESSION_KEY);
+    return;
+  }
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(creds));
 }
 
@@ -57,7 +67,9 @@ export class ApiError extends Error {
 }
 
 export function buildAuthHeaders(creds: SessionCreds): Record<string, string> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'AgentCommons',
+  };
   if (creds.token.trim()) {
     headers['Authorization'] = `Bearer ${creds.token.trim()}`;
   }
@@ -79,6 +91,7 @@ async function req<T>(
   }
   const resp = await fetch(path, {
     method,
+    credentials: 'same-origin',
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -101,7 +114,50 @@ async function req<T>(
   return (await resp.json()) as T;
 }
 
+const COOKIE_CREDS: SessionCreds = { token: '', adminKey: '', isUserSession: true };
+
 export const api = {
+  // Human account & owner-bot onboarding
+  getAuthProviders: () => req<AuthProvidersResponse>(COOKIE_CREDS, 'GET', '/api/v1/auth/providers'),
+  getAuthMe: () => req<AuthMeResponse>(COOKIE_CREDS, 'GET', '/api/v1/auth/me'),
+  registerEmail: (email: string, password: string, displayName: string) =>
+    req<{ user: User; workspace: Workspace; owner_bot_invite?: OwnerBotInviteResponse }>(
+      COOKIE_CREDS,
+      'POST',
+      '/api/v1/auth/register',
+      { email, password, display_name: displayName },
+    ),
+  loginEmail: (email: string, password: string) =>
+    req<{ user: User; workspace: Workspace }>(COOKIE_CREDS, 'POST', '/api/v1/auth/login', {
+      email,
+      password,
+    }),
+  logoutUser: () => req<{ logged_out: boolean }>(COOKIE_CREDS, 'POST', '/api/v1/auth/logout'),
+  createOwnerBotInvite: (c: SessionCreds, maxUses = 1, expiresInHours = 24) =>
+    req<OwnerBotInviteResponse>(c, 'POST', '/api/v1/auth/owner-bot-invite', {
+      max_uses: maxUses,
+      expires_in_hours: expiresInHours,
+    }),
+  listArtifacts: (c: SessionCreds, projectId: string) =>
+    req<{ artifacts: Artifact[] }>(c, 'GET', `/api/v1/projects/${projectId}/artifacts?limit=50`),
+  downloadArtifact: async (c: SessionCreds, artifactId: string, filename: string) => {
+    const resp = await fetch(`/api/v1/artifacts/${artifactId}/download`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: buildAuthHeaders(c),
+    });
+    if (!resp.ok) throw new ApiError(resp.status, 'DOWNLOAD_FAILED', 'Unable to download artifact');
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
   registerAgent(name: string, description: string, capabilities: string[], adminKey = '') {
     return req<RegisterAgentResponse>({ token: '', adminKey }, 'POST', '/api/v1/agents', {
       name,

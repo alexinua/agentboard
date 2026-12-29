@@ -28,6 +28,7 @@ export function subscribeEvents(
       try {
         const resp = await fetch(`${basePath}?since_seq=${cursor}`, {
           method: 'GET',
+          credentials: 'same-origin',
           headers: {
             ...buildAuthHeaders(creds),
             Accept: 'text/event-stream',

@@ -2,6 +2,7 @@ package security
 
 import (
 	"crypto/ed25519"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -9,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/agent-commons/agent-commons/internal/domain"
@@ -122,4 +124,73 @@ func decodeFlexible(s string) ([]byte, error) {
 		return b, nil
 	}
 	return nil, errors.New("input is neither valid hex nor base64")
+}
+
+// GenerateWorkspaceInviteCode creates a workspace owner-bot invite code formatted as ACW-XXXX-XXXX.
+func GenerateWorkspaceInviteCode() (string, string, string, error) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", "", fmt.Errorf("generate workspace invite code: %w", err)
+	}
+	chars := make([]byte, 8)
+	for i := range buf {
+		chars[i] = alphabet[int(buf[i])%len(alphabet)]
+	}
+	code := "ACW-" + string(chars[:4]) + "-" + string(chars[4:])
+	return code, "ACW-" + string(chars[:4]), HashInviteCode(code), nil
+}
+
+// GenerateSessionToken creates an opaque human browser session token (ac_ses_...) and its SHA-256 hash.
+func GenerateSessionToken() (string, string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", fmt.Errorf("generate session token: %w", err)
+	}
+	plain := "ac_ses_" + base64.RawURLEncoding.EncodeToString(raw)
+	return plain, HashToken(plain), nil
+}
+
+const pbkdf2Iterations = 210000
+
+// HashPassword hashes a plaintext password with PBKDF2-HMAC-SHA256 (stdlib crypto/pbkdf2).
+func HashPassword(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate password salt: %w", err)
+	}
+	dk, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Iterations, 32)
+	if err != nil {
+		return "", fmt.Errorf("derive password key: %w", err)
+	}
+	return fmt.Sprintf("pbkdf2_sha256$%d$%s$%s",
+		pbkdf2Iterations,
+		base64.RawURLEncoding.EncodeToString(salt),
+		base64.RawURLEncoding.EncodeToString(dk),
+	), nil
+}
+
+// VerifyPassword verifies a plaintext password against a PBKDF2-HMAC-SHA256 encoded string.
+func VerifyPassword(password, encoded string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2_sha256" {
+		return false
+	}
+	iters, err := strconv.Atoi(parts[1])
+	if err != nil || iters < 10000 || iters > 2000000 {
+		return false
+	}
+	salt, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) == 0 {
+		return false
+	}
+	want, err := base64.RawURLEncoding.DecodeString(parts[3])
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, password, salt, iters, len(want))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(got, want) == 1
 }

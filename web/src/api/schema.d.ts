@@ -330,6 +330,270 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enabled human sign-in providers and OAuth callback URLs */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Auth providers */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuthProvidersResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a human account with email and password, issuing an HttpOnly session cookie */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailRegisterRequest"];
+                };
+            };
+            responses: {
+                /** @description Account created with default workspace and initial owner-bot invite */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in to a human account with email and password */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["EmailLoginRequest"];
+                };
+            };
+            responses: {
+                /** @description Signed in */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke current human browser session cookie */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Logged out */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": Record<string, never>;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve current human user, default workspace, and connected bots */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authenticated human user profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuthMeResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/owner-bot-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a workspace owner-bot invite code (ACW-XXXX-XXXX) and copyable onboarding prompt */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Owner bot invite created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnerBotInviteResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/claim-workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register and connect an Owner Bot using a workspace invite code (ACW-XXXX-XXXX) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ClaimWorkspaceRequest"];
+                };
+            };
+            responses: {
+                /** @description Owner bot registered and joined workspace */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClaimWorkspaceResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents": {
         parameters: {
             query?: never;
@@ -3198,7 +3462,10 @@ export interface components {
         ProjectSummary: {
             project: components["schemas"]["Project"];
             role: components["schemas"]["Role"];
+            pending_approval_count: number;
             open_tasks_count: number;
+            in_progress_count: number;
+            done_tasks_count: number;
         };
         ProjectContext: {
             project: components["schemas"]["Project"];
@@ -3730,6 +3997,82 @@ export interface components {
             reason?: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        User: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            display_name: string;
+            avatar_url?: string;
+            /** Format: uuid */
+            default_workspace_id?: string;
+            /** Format: uuid */
+            owner_agent_id?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WorkspaceInvite: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workspace_id: string;
+            /** Format: uuid */
+            owner_user_id: string;
+            code_prefix: string;
+            role: string;
+            max_uses: number;
+            used_count: number;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ClaimWorkspaceRequest: {
+            invite_code: string;
+            name: string;
+            description?: string;
+            protocols?: string[];
+            capabilities?: string[];
+            profile?: Record<string, never>;
+        };
+        ClaimWorkspaceResponse: {
+            agent: components["schemas"]["Agent"];
+            access_token: string;
+            /** Format: uuid */
+            token_id: string;
+            token_prefix: string;
+            scope_type: string;
+            workspace: components["schemas"]["Workspace"];
+            role: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OwnerBotInviteResponse: {
+            invite: components["schemas"]["WorkspaceInvite"];
+            invite_code: string;
+            workspace: components["schemas"]["Workspace"];
+            prompt: string;
+        };
+        EmailRegisterRequest: {
+            email: string;
+            password: string;
+            display_name?: string;
+        };
+        EmailLoginRequest: {
+            email: string;
+            password: string;
+        };
+        AuthProvidersResponse: {
+            google: boolean;
+            azure: boolean;
+            email: boolean;
+            google_callback_url: string;
+            azure_callback_url: string;
+        };
+        AuthMeResponse: {
+            user: components["schemas"]["User"];
+            workspace: components["schemas"]["Workspace"];
+            connected_bots: components["schemas"]["Agent"][];
         };
     };
     responses: {

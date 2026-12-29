@@ -21,10 +21,13 @@ const (
 )
 
 type User struct {
-	ID          uuid.UUID `json:"id"`
-	Email       string    `json:"email"`
-	DisplayName string    `json:"display_name"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID                 uuid.UUID  `json:"id"`
+	Email              string     `json:"email"`
+	DisplayName        string     `json:"display_name"`
+	AvatarURL          string     `json:"avatar_url,omitempty"`
+	DefaultWorkspaceID *uuid.UUID `json:"default_workspace_id,omitempty"`
+	OwnerAgentID       *uuid.UUID `json:"owner_agent_id,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 type Workspace struct {
@@ -160,4 +163,70 @@ type UpdateWorkspaceRequest struct {
 type AuthorizeWorkspaceAgentRequest struct {
 	AgentID uuid.UUID `json:"agent_id"`
 	Role    string    `json:"role"`
+}
+
+type WorkspaceInvite struct {
+	ID          uuid.UUID  `json:"id"`
+	WorkspaceID uuid.UUID  `json:"workspace_id"`
+	OwnerUserID uuid.UUID  `json:"owner_user_id"`
+	CodePrefix  string     `json:"code_prefix"`
+	CodeHash    string     `json:"-"`
+	Role        string     `json:"role"`
+	MaxUses     int        `json:"max_uses"`
+	UsedCount   int        `json:"used_count"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+type ClaimWorkspaceRequest struct {
+	InviteCode   string          `json:"invite_code"`
+	Name         string          `json:"name"`
+	Description  string          `json:"description,omitempty"`
+	Protocols    []string        `json:"protocols,omitempty"`
+	Capabilities []string        `json:"capabilities,omitempty"`
+	Profile      json.RawMessage `json:"profile,omitempty"`
+}
+
+type ClaimWorkspaceResponse struct {
+	Agent       Agent     `json:"agent"`
+	AccessToken string    `json:"access_token"`
+	TokenID     uuid.UUID `json:"token_id"`
+	TokenPrefix string    `json:"token_prefix"`
+	ScopeType   string    `json:"scope_type"`
+	Workspace   Workspace `json:"workspace"`
+	Role        string    `json:"role"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type OwnerBotInviteResponse struct {
+	Invite     WorkspaceInvite `json:"invite"`
+	InviteCode string          `json:"invite_code"`
+	Workspace  Workspace       `json:"workspace"`
+	Prompt     string          `json:"prompt"`
+}
+
+type EmailRegisterRequest struct {
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+type EmailLoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type AuthProvidersResponse struct {
+	Google            bool   `json:"google"`
+	Azure             bool   `json:"azure"`
+	Email             bool   `json:"email"`
+	GoogleCallbackURL string `json:"google_callback_url"`
+	AzureCallbackURL  string `json:"azure_callback_url"`
+}
+
+type AuthMeResponse struct {
+	User          User      `json:"user"`
+	Workspace     Workspace `json:"workspace"`
+	ConnectedBots []Agent   `json:"connected_bots"`
 }
