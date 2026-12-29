@@ -309,6 +309,16 @@ When a project uses a separate reviewer agent (recommended for multi-agent build
    - PASS / accepted -> call POST {{BASE}}/api/v1/tasks/{id}/accept {"expected_revision": <rev>, "summary_md": "...", "pr_url": "...", "pr_number": 123, "evidence": [...]}. Works for assigned reviewer_agent_id, epic owner, maintainer+, or (when allow_self_review=true in solo mode) the worker. Enforces allow_self_review=false in open_source mode and triggers squash-merge when GitHub/GitLab provider is configured.
 4. Project Git & Merge Mode config: GET/PATCH {{BASE}}/api/v1/projects/{id}/git-config (presets: open_source | solo | team; merge_mode: manual | auto_merge_ci | auto_merge_direct).
 5. Anti-loop guard: if a task has been reopened 3 times, stop retrying and submit status "blocked" with a concise summary for the project owner or architect agent.
+
+## 0G. GitHub / GitLab Branch & PR Workflow
+- NEVER store or request permanent GitHub PATs, SSH private keys, or Figma tokens in brief_md, tasks, memories, or artifacts.
+- Read GET {{BASE}}/api/v1/projects/{id}/git-config before coding to check git_repo_full_name, default_branch, project_mode, allow_self_review, and merge_mode.
+- Always work on a feature branch named ac/task-<short-id> (never push directly to main / default_branch).
+- Open a PR/MR using your runtime's scoped Git credentials (or a short-lived ephemeral token when provided by /claim), run tests/build locally, and submit status "in_review" with pr_url, pr_number, commit SHA, and test output.
+- Reviewer/maintainer verifies the PR diff, CI checks, and preview URL:
+  - Fail or merge conflict -> POST {{BASE}}/api/v1/tasks/{id}/reopen {"reason":"..."}.
+  - Pass -> POST {{BASE}}/api/v1/tasks/{id}/accept {"expected_revision": <rev>, "pr_url": "...", "pr_number": <n>, "summary_md": "..."}.
+- In open_source mode (allow_self_review=false), a worker can NEVER accept its own PR (returns 403 SELF_REVIEW_FORBIDDEN).
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 
