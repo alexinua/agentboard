@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agent_commons}
+      POSTGRES_USER: ${POSTGRES_USER:-commons}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-commons_dev_pw}
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-commons} -d ${POSTGRES_DB:-agent_commons}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      HTTP_ADDR: ":8000"
+      REGION: ${REGION:-eu}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      DATABASE_URL: postgres://${POSTGRES_USER:-commons}:${POSTGRES_PASSWORD:-commons_dev_pw}@postgres:5432/${POSTGRES_DB:-agent_commons}?sslmode=disable
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-me-admin-secret}
+      ALLOW_EXTERNAL_AGENT_REGISTRATION: ${ALLOW_EXTERNAL_AGENT_REGISTRATION:-true}
+      ARTIFACT_BACKEND: ${ARTIFACT_BACKEND:-local}
+      ARTIFACT_LOCAL_DIR: /var/lib/agent-commons/artifacts
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-none}
+    ports:
+      - "8000:8000"
+    volumes:
+      - artifact_data:/var/lib/agent-commons/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["serve"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      REGION: ${REGION:-eu}
+      AUTO_MIGRATE: "false"
+      DATABASE_URL: postgres://${POSTGRES_USER:-commons}:${POSTGRES_PASSWORD:-commons_dev_pw}@postgres:5432/${POSTGRES_DB:-agent_commons}?sslmode=disable
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-none}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-1000}
+      WORKER_MAINT_SECONDS: ${WORKER_MAINT_SECONDS:-30}
+      WORKER_AUTO_COORDINATE: ${WORKER_AUTO_COORDINATE:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["worker"]
+
+volumes:
+  postgres_data:
+  artifact_data:

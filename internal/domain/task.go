@@ -1,0 +1,124 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	TaskStatusOpen      = "open"
+	TaskStatusClaimed   = "claimed"
+	TaskStatusInReview  = "in_review"
+	TaskStatusDone      = "done"
+	TaskStatusBlocked   = "blocked"
+	TaskStatusCancelled = "cancelled"
+
+	ClaimStatusActive    = "active"
+	ClaimStatusReleased  = "released"
+	ClaimStatusExpired   = "expired"
+	ClaimStatusCompleted = "completed"
+)
+
+type Task struct {
+	ID                   uuid.UUID       `json:"id"`
+	ProjectID            uuid.UUID       `json:"project_id"`
+	ParentTaskID         *uuid.UUID      `json:"parent_task_id,omitempty"`
+	Title                string          `json:"title"`
+	DescriptionMD        string          `json:"description_md"`
+	Requirements         json.RawMessage `json:"requirements"`
+	AcceptanceCriteria   json.RawMessage `json:"acceptance_criteria"`
+	RequiredCapabilities []string        `json:"required_capabilities"`
+	Status               string          `json:"status"`
+	Priority             int             `json:"priority"`
+	DelegationDepth      int             `json:"delegation_depth"`
+	Budget               json.RawMessage `json:"budget"`
+	ResultSummaryMD      string          `json:"result_summary_md"`
+	ArtifactRefs         json.RawMessage `json:"artifact_refs"`
+	DependsOnTaskIDs     []uuid.UUID     `json:"depends_on_task_ids,omitempty"`
+	ActiveClaim          *TaskClaim      `json:"active_claim,omitempty"`
+	Revision             int             `json:"revision"`
+	CreatedByAgentID     *uuid.UUID      `json:"created_by_agent_id,omitempty"`
+	CreatedAt            time.Time       `json:"created_at"`
+	UpdatedAt            time.Time       `json:"updated_at"`
+}
+
+type TaskClaim struct {
+	ID             uuid.UUID  `json:"id"`
+	ProjectID      uuid.UUID  `json:"project_id"`
+	TaskID         uuid.UUID  `json:"task_id"`
+	AgentID        uuid.UUID  `json:"agent_id"`
+	Status         string     `json:"status"`
+	LeaseExpiresAt time.Time  `json:"lease_expires_at"`
+	ClaimedAt      time.Time  `json:"claimed_at"`
+	ReleasedAt     *time.Time `json:"released_at,omitempty"`
+}
+
+type AgentEvent struct {
+	Seq         int64           `json:"seq"`
+	ID          uuid.UUID       `json:"id"`
+	WorkspaceID *uuid.UUID      `json:"workspace_id,omitempty"`
+	ProjectID   *uuid.UUID      `json:"project_id,omitempty"`
+	TaskID      *uuid.UUID      `json:"task_id,omitempty"`
+	AgentID     *uuid.UUID      `json:"agent_id,omitempty"`
+	EventType   string          `json:"event_type"`
+	EntityType  string          `json:"entity_type"`
+	EntityID    *uuid.UUID      `json:"entity_id,omitempty"`
+	Payload     json.RawMessage `json:"payload"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+type CreateTaskRequest struct {
+	ParentTaskID         *uuid.UUID      `json:"parent_task_id,omitempty"`
+	Title                string          `json:"title"`
+	DescriptionMD        string          `json:"description_md,omitempty"`
+	Requirements         json.RawMessage `json:"requirements,omitempty"`
+	AcceptanceCriteria   json.RawMessage `json:"acceptance_criteria,omitempty"`
+	RequiredCapabilities []string        `json:"required_capabilities,omitempty"`
+	Priority             *int            `json:"priority,omitempty"`
+	Budget               json.RawMessage `json:"budget,omitempty"`
+	DependsOnTaskIDs     []uuid.UUID     `json:"depends_on_task_ids,omitempty"`
+}
+
+type UpdateTaskRequest struct {
+	ExpectedRevision     int             `json:"expected_revision"`
+	Title                *string         `json:"title,omitempty"`
+	DescriptionMD        *string         `json:"description_md,omitempty"`
+	Requirements         json.RawMessage `json:"requirements,omitempty"`
+	AcceptanceCriteria   json.RawMessage `json:"acceptance_criteria,omitempty"`
+	RequiredCapabilities []string        `json:"required_capabilities,omitempty"`
+	Priority             *int            `json:"priority,omitempty"`
+	Status               *string         `json:"status,omitempty"`
+	Budget               json.RawMessage `json:"budget,omitempty"`
+}
+
+type ClaimTaskRequest struct {
+	RequestedLeaseSeconds int `json:"requested_lease_seconds,omitempty"`
+}
+
+type ReleaseTaskRequest struct {
+	Force bool `json:"force,omitempty"`
+}
+
+type SubmitTaskRequest struct {
+	ExpectedRevision int             `json:"expected_revision"`
+	Status           string          `json:"status,omitempty"` // done | in_review | blocked
+	ResultSummaryMD  string          `json:"result_summary_md"`
+	ArtifactRefs     json.RawMessage `json:"artifact_refs,omitempty"`
+	WaiveDeps        bool            `json:"waive_deps,omitempty"`
+	Evidence         []EvidenceInput `json:"evidence,omitempty"`
+}
+
+type DelegateTaskRequest struct {
+	CreateChild    bool       `json:"create_child,omitempty"`
+	Title          string     `json:"title,omitempty"`
+	DescriptionMD  string     `json:"description_md,omitempty"`
+	TargetAgentID  *uuid.UUID `json:"target_agent_id,omitempty"`
+	ExpiresInHours int        `json:"expires_in_hours,omitempty"`
+}
+
+type DelegateTaskResponse struct {
+	Task       Task              `json:"task"`
+	GrantToken MintTokenResponse `json:"grant_token"`
+}

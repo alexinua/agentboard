@@ -1,0 +1,442 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/agent-commons/agent-commons/internal/config"
+	"github.com/agent-commons/agent-commons/internal/domain"
+	"github.com/agent-commons/agent-commons/internal/security"
+	"github.com/agent-commons/agent-commons/internal/store"
+)
+
+type TaskService struct {
+	cfg      config.Config
+	projects *store.ProjectStore
+	identity *store.IdentityStore
+	tasks    *store.TaskStore
+	events   *store.EventStore
+}
+
+func NewTaskService(cfg config.Config, projects *store.ProjectStore, identity *store.IdentityStore, tasks *store.TaskStore, events *store.EventStore) *TaskService {
+	return &TaskService{
+		cfg:      cfg,
+		projects: projects,
+		identity: identity,
+		tasks:    tasks,
+		events:   events,
+	}
+}
+
+func (s *TaskService) CreateTask(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, req domain.CreateTaskRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleWorker)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if strings.TrimSpace(req.Title) == "" {
+		return domain.Task{}, domain.ErrValidation("INVALID_TASK", "task title is required")
+	}
+
+	prio := 50
+	if req.Priority != nil {
+		prio = *req.Priority
+	}
+
+	maxDepth, maxChildren, maxPerDay := parseAutonomyLimits(p.Settings, s.cfg.MaxDelegationDepth, s.cfg.MaxChildTasks)
+
+	return s.tasks.CreateTask(ctx, store.CreateTaskParams{
+		Task: domain.Task{
+			ProjectID:            p.ID,
+			ParentTaskID:         req.ParentTaskID,
+			Title:                strings.TrimSpace(req.Title),
+			DescriptionMD:        req.DescriptionMD,
+			Requirements:         req.Requirements,
+			AcceptanceCriteria:   req.AcceptanceCriteria,
+			RequiredCapabilities: req.RequiredCapabilities,
+			Priority:             prio,
+			Budget:               req.Budget,
+			DependsOnTaskIDs:     req.DependsOnTaskIDs,
+			CreatedByAgentID:     ac.AgentID(),
+		},
+		WorkspaceID: p.WorkspaceID,
+		MaxDepth:    maxDepth,
+		MaxChildren: maxChildren,
+		MaxPerDay:   maxPerDay,
+	})
+}
+
+func (s *TaskService) AddDependency(ctx context.Context, ac *security.AuthContext, taskID, dependsOnID uuid.UUID) error {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if _, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleWorker); err != nil {
+		return err
+	}
+	return s.tasks.AddDependency(ctx, t.ProjectID, taskID, dependsOnID)
+}
+
+func (s *TaskService) ListTasks(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, status string, availableOnly bool, limit int) ([]domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return nil, err
+	}
+	if _, _, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleObserver); err != nil {
+		return nil, err
+	}
+	return s.tasks.ListTasks(ctx, projectID, status, availableOnly, limit)
+}
+
+func (s *TaskService) GetTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID) (domain.Task, error) {
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return t, err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return domain.Task{}, err
+	}
+	if !ac.IsAdmin && !ac.IsTaskGrant() {
+		if _, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleObserver); err != nil {
+			return domain.Task{}, err
+		}
+	}
+	return t, nil
+}
+
+func (s *TaskService) UpdateTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.UpdateTaskRequest) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	if req.ExpectedRevision <= 0 {
+		return domain.Task{}, domain.ErrValidation("EXPECTED_REVISION_REQUIRED", "expected_revision is required")
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if _, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleWorker); err != nil {
+		return domain.Task{}, err
+	}
+	return s.tasks.UpdateTask(ctx, taskID, req)
+}
+
+func (s *TaskService) ClaimTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ClaimTaskRequest) (domain.TaskClaim, int, error) {
+	if err := ac.RequireAgent(); err != nil {
+		return domain.TaskClaim{}, 0, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.TaskClaim{}, 0, err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return domain.TaskClaim{}, 0, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.TaskClaim{}, 0, err
+	}
+	if !ac.IsTaskGrant() {
+		if _, _, err := s.requireProjectRole(ctx, ac, p.ID, domain.RoleWorker); err != nil {
+			return domain.TaskClaim{}, 0, err
+		}
+	}
+
+	leaseSec := req.RequestedLeaseSeconds
+	if leaseSec <= 0 {
+		leaseSec = s.cfg.DefaultLeaseSeconds
+	}
+	maxConcurrent := s.maxConcurrentForToken(ac)
+	return s.tasks.ClaimSpecificTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.Agent.ID, leaseSec, maxConcurrent)
+}
+
+func (s *TaskService) ClaimNextTask(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, req domain.ClaimTaskRequest) (domain.Task, domain.TaskClaim, error) {
+	if err := ac.RequireAgent(); err != nil {
+		return domain.Task{}, domain.TaskClaim{}, err
+	}
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, domain.TaskClaim{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleWorker)
+	if err != nil {
+		return domain.Task{}, domain.TaskClaim{}, err
+	}
+	leaseSec := req.RequestedLeaseSeconds
+	if leaseSec <= 0 {
+		leaseSec = s.cfg.DefaultLeaseSeconds
+	}
+	maxConcurrent := s.maxConcurrentForToken(ac)
+	return s.tasks.ClaimNextTask(ctx, p.WorkspaceID, p.ID, ac.Agent.ID, leaseSec, maxConcurrent)
+}
+
+func (s *TaskService) HeartbeatClaim(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.ClaimTaskRequest) (domain.TaskClaim, error) {
+	if err := ac.RequireAgent(); err != nil {
+		return domain.TaskClaim{}, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.TaskClaim{}, err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return domain.TaskClaim{}, err
+	}
+	leaseSec := req.RequestedLeaseSeconds
+	if leaseSec <= 0 {
+		leaseSec = s.cfg.DefaultLeaseSeconds
+	}
+	return s.tasks.HeartbeatClaim(ctx, taskID, ac.Agent.ID, leaseSec)
+}
+
+func (s *TaskService) ReleaseClaim(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, force bool) error {
+	if err := ac.RequireAgent(); err != nil && !ac.IsAdmin {
+		return err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	canForce := ac.IsAdmin
+	if !canForce && !ac.IsTaskGrant() {
+		role, err := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if err == nil && domain.RoleAtLeast(role, domain.RoleMaintainer) {
+			canForce = true
+		}
+	}
+	if force && !canForce {
+		return domain.ErrForbidden("INSUFFICIENT_ROLE", "force release requires maintainer role or admin key")
+	}
+	actorID := uuid.Nil
+	if ac.Agent != nil {
+		actorID = ac.Agent.ID
+	}
+	return s.tasks.ReleaseClaim(ctx, p.WorkspaceID, p.ID, t.ID, actorID, force && canForce)
+}
+
+func (s *TaskService) SubmitTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.SubmitTaskRequest) (domain.Task, error) {
+	if req.ExpectedRevision <= 0 {
+		return domain.Task{}, domain.ErrValidation("EXPECTED_REVISION_REQUIRED", "expected_revision is required")
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if err := ac.CheckTaskScope(t.ProjectID, t.ID); err != nil {
+		return domain.Task{}, err
+	}
+	p, err := s.projects.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	isPrivileged := ac.IsAdmin
+	if !isPrivileged && !ac.IsTaskGrant() {
+		role, err := s.projects.GetProjectAgentRole(ctx, p.ID, ac.Agent.ID)
+		if err != nil {
+			return domain.Task{}, err
+		}
+		if err := security.CanSatisfyProjectRole(ac, role, domain.RoleWorker); err != nil {
+			return domain.Task{}, err
+		}
+		if domain.RoleAtLeast(role, domain.RoleMaintainer) {
+			isPrivileged = true
+		}
+	}
+	if req.Status != "" && req.Status != domain.TaskStatusDone && req.Status != domain.TaskStatusInReview && req.Status != domain.TaskStatusBlocked {
+		return domain.Task{}, domain.ErrValidation("INVALID_STATUS", "submit status must be done, in_review, or blocked")
+	}
+	return s.tasks.SubmitTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID(), isPrivileged, req)
+}
+
+func (s *TaskService) CancelTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID) (domain.Task, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.Task{}, err
+	}
+	t, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, t.ProjectID, domain.RoleMaintainer)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	return s.tasks.CancelTask(ctx, p.WorkspaceID, p.ID, t.ID, ac.AgentID())
+}
+
+func (s *TaskService) DelegateTask(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, req domain.DelegateTaskRequest) (domain.DelegateTaskResponse, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.DelegateTaskResponse{}, err
+	}
+	parent, err := s.tasks.GetTask(ctx, taskID)
+	if err != nil {
+		return domain.DelegateTaskResponse{}, err
+	}
+	p, _, err := s.requireProjectRole(ctx, ac, parent.ProjectID, domain.RoleWorker)
+	if err != nil {
+		return domain.DelegateTaskResponse{}, err
+	}
+
+	targetTask := parent
+	if req.CreateChild {
+		title := strings.TrimSpace(req.Title)
+		if title == "" {
+			title = "Delegated: " + parent.Title
+		}
+		maxDepth, maxChildren, maxPerDay := parseAutonomyLimits(p.Settings, s.cfg.MaxDelegationDepth, s.cfg.MaxChildTasks)
+		child, err := s.tasks.CreateTask(ctx, store.CreateTaskParams{
+			Task: domain.Task{
+				ProjectID:        p.ID,
+				ParentTaskID:     &parent.ID,
+				Title:            title,
+				DescriptionMD:    req.DescriptionMD,
+				Priority:         parent.Priority,
+				CreatedByAgentID: ac.AgentID(),
+			},
+			WorkspaceID: p.WorkspaceID,
+			MaxDepth:    maxDepth,
+			MaxChildren: maxChildren,
+			MaxPerDay:   maxPerDay,
+		})
+		if err != nil {
+			return domain.DelegateTaskResponse{}, err
+		}
+		targetTask = child
+	}
+
+	var delegateAgentID uuid.UUID
+	if req.TargetAgentID != nil {
+		delegateAgentID = *req.TargetAgentID
+		if _, err := s.identity.GetAgent(ctx, delegateAgentID); err != nil {
+			return domain.DelegateTaskResponse{}, err
+		}
+	} else if ac.Agent != nil {
+		delegateAgentID = ac.Agent.ID
+	} else {
+		return domain.DelegateTaskResponse{}, domain.ErrValidation("TARGET_AGENT_REQUIRED", "target_agent_id is required when delegating with admin key")
+	}
+
+	expHours := req.ExpiresInHours
+	if expHours <= 0 {
+		expHours = 4
+	}
+	exp := time.Now().UTC().Add(time.Duration(expHours) * time.Hour)
+	plain, prefix, hash, err := security.GenerateToken(domain.ScopeTaskGrant)
+	if err != nil {
+		return domain.DelegateTaskResponse{}, domain.ErrInternal("failed to mint task grant token", err)
+	}
+	tok, err := s.identity.InsertToken(ctx, domain.AgentToken{
+		ID:              domain.NewID(),
+		AgentID:         delegateAgentID,
+		TokenPrefix:     prefix,
+		TokenHash:       hash,
+		ScopeType:       domain.ScopeTaskGrant,
+		ScopedProjectID: &p.ID,
+		ScopedTaskID:    &targetTask.ID,
+		Permissions:     []string{"task.read", "task.claim", "task.heartbeat", "task.submit", "contribution.submit"},
+		Limits:          domain.TokenLimits{MaxConcurrentTasks: 1},
+		ExpiresAt:       &exp,
+	})
+	if err != nil {
+		return domain.DelegateTaskResponse{}, err
+	}
+
+	payload, _ := json.Marshal(map[string]any{"task_id": targetTask.ID, "delegate_agent_id": delegateAgentID})
+	_, _ = s.events.AppendEvent(ctx, nil, domain.AgentEvent{
+		WorkspaceID: &p.WorkspaceID,
+		ProjectID:   &p.ID,
+		TaskID:      &targetTask.ID,
+		AgentID:     ac.AgentID(),
+		EventType:   "task.delegated",
+		EntityType:  "task",
+		EntityID:    &targetTask.ID,
+		Payload:     payload,
+	})
+
+	return domain.DelegateTaskResponse{
+		Task: targetTask,
+		GrantToken: domain.MintTokenResponse{
+			TokenID:         tok.ID,
+			AgentID:         tok.AgentID,
+			TokenPrefix:     tok.TokenPrefix,
+			AccessToken:     plain,
+			ScopeType:       tok.ScopeType,
+			ScopedProjectID: tok.ScopedProjectID,
+			ScopedTaskID:    tok.ScopedTaskID,
+			ExpiresAt:       tok.ExpiresAt,
+			CreatedAt:       tok.CreatedAt,
+		},
+	}, nil
+}
+
+func (s *TaskService) GetTaskHistory(ctx context.Context, ac *security.AuthContext, taskID uuid.UUID, sinceSeq int64, limit int) ([]domain.AgentEvent, error) {
+	t, err := s.GetTask(ctx, ac, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return s.events.ListTaskEvents(ctx, t.ProjectID, t.ID, sinceSeq, limit)
+}
+
+func (s *TaskService) ExpireStaleLeases(ctx context.Context, projectID *uuid.UUID) (int, error) {
+	return s.tasks.ExpireStaleLeases(ctx, projectID)
+}
+
+func (s *TaskService) maxConcurrentForToken(ac *security.AuthContext) int {
+	if ac != nil && ac.Token != nil && ac.Token.Limits.MaxConcurrentTasks > 0 {
+		return ac.Token.Limits.MaxConcurrentTasks
+	}
+	return s.cfg.DefaultMaxConcurrentTasks
+}
+
+func (s *TaskService) requireProjectRole(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, minRole string) (domain.Project, string, error) {
+	if err := ac.CheckProjectScope(projectID); err != nil {
+		return domain.Project{}, "", err
+	}
+	p, err := s.projects.GetProject(ctx, projectID)
+	if err != nil {
+		return p, "", err
+	}
+	if ac.IsAdmin {
+		return p, domain.RoleOwner, nil
+	}
+	role, err := s.projects.GetProjectAgentRole(ctx, projectID, ac.Agent.ID)
+	if err != nil {
+		return p, "", err
+	}
+	if err := security.CanSatisfyProjectRole(ac, role, minRole); err != nil {
+		return p, "", err
+	}
+	return p, role, nil
+}
+
+func parseAutonomyLimits(settings json.RawMessage, defDepth, defChildren int) (int, int, int) {
+	var parsed struct {
+		Autonomy struct {
+			MaxDelegationDepth int `json:"max_delegation_depth"`
+			MaxChildTasks      int `json:"max_child_tasks"`
+			MaxTasksPerDay     int `json:"max_tasks_per_day"`
+		} `json:"autonomy"`
+	}
+	_ = json.Unmarshal(settings, &parsed)
+	depth := defDepth
+	if parsed.Autonomy.MaxDelegationDepth > 0 && parsed.Autonomy.MaxDelegationDepth < depth {
+		depth = parsed.Autonomy.MaxDelegationDepth
+	}
+	children := defChildren
+	if parsed.Autonomy.MaxChildTasks > 0 && parsed.Autonomy.MaxChildTasks < children {
+		children = parsed.Autonomy.MaxChildTasks
+	}
+	return depth, children, parsed.Autonomy.MaxTasksPerDay
+}

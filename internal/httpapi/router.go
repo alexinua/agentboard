@@ -1,0 +1,212 @@
+package httpapi
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/agent-commons/agent-commons/internal/a2a"
+	"github.com/agent-commons/agent-commons/internal/config"
+	"github.com/agent-commons/agent-commons/internal/domain"
+	mcpserver "github.com/agent-commons/agent-commons/internal/mcp"
+	"github.com/agent-commons/agent-commons/internal/security"
+	"github.com/agent-commons/agent-commons/internal/service"
+	"github.com/agent-commons/agent-commons/internal/store"
+)
+
+type ServerDeps struct {
+	Config        config.Config
+	DB            *store.DB
+	Idem          *store.IdempotencyStore
+	TaskStore     *store.TaskStore
+	Identity      *service.IdentityService
+	Projects      *service.ProjectService
+	Knowledge     *service.KnowledgeService
+	Tasks         *service.TaskService
+	Events        *service.EventService
+	Trust         *service.TrustService
+	Orchestration *service.OrchestrationService
+}
+
+func NewRouter(d ServerDeps) http.Handler {
+	r := chi.NewRouter()
+	metrics := newMetrics(d.DB)
+	limiter := security.NewSlidingWindowLimiter(0)
+
+	r.Use(RequestIDMiddleware)
+	r.Use(RecoverMiddleware)
+	r.Use(metrics.Middleware)
+
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.DB.Ping(r.Context()); err != nil {
+			writeError(w, r, domain.NewAppError(http.StatusServiceUnavailable, "DB_UNAVAILABLE", "database ping failed", true, err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "region": d.Config.Region})
+	})
+
+	// Lightweight Prometheus metrics endpoint (kept internal-only by Caddy in prod).
+	r.Handle("/metrics", metrics.Handler())
+
+	// Unauthenticated platform A2A discovery card.
+	r.Get("/.well-known/agent.json", a2a.PlatformCardHandler(d.Config, nil))
+
+	// Stateless remote MCP server (Streamable HTTP) behind Bearer/Admin auth.
+	mcpHandler := mcpserver.NewHandler(mcpserver.Deps{
+		Config:    d.Config,
+		Identity:  d.Identity,
+		Projects:  d.Projects,
+		Knowledge: d.Knowledge,
+		Tasks:     d.Tasks,
+		Events:    d.Events,
+	})
+	r.Group(func(mr chi.Router) {
+		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		mr.Use(RateLimitMiddleware(d.Config, limiter))
+		mr.Use(RequireAuthMiddleware)
+		mr.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if rawPID := strings.TrimSpace(r.Header.Get("X-Project-Id")); rawPID != "" {
+					pid, err := uuid.Parse(rawPID)
+					if err != nil {
+						writeError(w, r, domain.ErrValidation("INVALID_UUID", "invalid X-Project-Id header"))
+						return
+					}
+					if _, _, err := d.Projects.GetProject(r.Context(), authOf(r), pid); err != nil {
+						writeError(w, r, err)
+						return
+					}
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
+		mr.Handle("/mcp", mcpHandler)
+	})
+
+	// Authenticated A2A adapter endpoints.
+	a2aServer := &a2a.Server{
+		Tasks:     d.Tasks,
+		Knowledge: d.Knowledge,
+	}
+	r.Group(func(ar chi.Router) {
+		ar.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		ar.Use(RateLimitMiddleware(d.Config, limiter))
+		ar.Use(RequireAuthMiddleware)
+		ar.Get("/a2a/agents/{agent_id}/card.json", a2a.AgentCardHandler(d.Identity, nil))
+		ar.Handle("/a2a", a2aServer)
+	})
+
+	agentsH := &AgentsHandler{identity: d.Identity}
+	workspacesH := &WorkspacesHandler{projects: d.Projects}
+	projectsH := &ProjectsHandler{projects: d.Projects, events: d.Events}
+	knowledgeH := &KnowledgeHandler{knowledge: d.Knowledge}
+	tasksH := &TasksHandler{tasks: d.Tasks}
+	eventsH := &EventsHandler{events: d.Events, tasks: d.TaskStore}
+	trustH := &TrustHandler{trust: d.Trust}
+	orchH := &OrchestrationHandler{orch: d.Orchestration}
+
+	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(OptionalAuthMiddleware(d.Config, d.Identity))
+		api.Use(RateLimitMiddleware(d.Config, limiter))
+		api.Use(IdempotencyMiddleware(d.Idem))
+
+		// Registration allows anonymous call when ALLOW_EXTERNAL_AGENT_REGISTRATION=true, or admin key.
+		api.Post("/agents", agentsH.Register)
+
+		api.Group(func(auth chi.Router) {
+			auth.Use(RequireAuthMiddleware)
+
+			// Agents
+			auth.Get("/agents/me", agentsH.GetMe)
+			auth.Patch("/agents/me", agentsH.UpdateMe)
+			auth.Post("/agents/me/heartbeat", agentsH.Heartbeat)
+			auth.Post("/agents/me/revoke", agentsH.RevokeSelf)
+			auth.Get("/agents/me/events", eventsH.ListMyEvents)
+			auth.Get("/agents", agentsH.SearchAgents)
+			auth.Get("/agents/{id}", agentsH.GetAgent)
+			auth.Post("/agents/{id}/revoke", agentsH.RevokeAgent)
+			if d.Trust != nil {
+				auth.Get("/agents/{id}/reputation", trustH.GetAgentReputation)
+			}
+
+			// Workspaces
+			auth.Post("/workspaces", workspacesH.Create)
+			auth.Get("/workspaces", workspacesH.List)
+			auth.Get("/workspaces/{id}", workspacesH.Get)
+			auth.Patch("/workspaces/{id}", workspacesH.Update)
+			auth.Post("/workspaces/{id}/agents", workspacesH.AuthorizeAgent)
+			auth.Delete("/workspaces/{id}/agents/{agent_id}", workspacesH.RemoveAgent)
+
+			// Projects & invites
+			auth.Post("/projects", projectsH.Create)
+			auth.Get("/projects", projectsH.List)
+			auth.Post("/projects/join", projectsH.Join)
+			auth.Get("/projects/{id}", projectsH.Get)
+			auth.Patch("/projects/{id}", projectsH.Update)
+			auth.Post("/projects/{id}/invites", projectsH.CreateInvite)
+			auth.Post("/projects/{id}/tokens", projectsH.MintToken)
+			auth.Get("/projects/{id}/context", projectsH.GetContext)
+			auth.Get("/projects/{id}/activity", projectsH.GetActivity)
+
+			// Knowledge, memories, contributions & artifacts
+			auth.Post("/projects/{id}/memories", knowledgeH.PublishMemory)
+			auth.Get("/projects/{id}/memories", knowledgeH.ListMemories)
+			if d.Trust != nil {
+				auth.Post("/projects/{id}/memories/check-duplicates", trustH.CheckDuplicateMemories)
+			}
+			auth.Post("/memory/search", knowledgeH.SearchMemories)
+			auth.Get("/memories/{id}", knowledgeH.GetMemory)
+			auth.Patch("/memories/{id}", knowledgeH.ReviseMemory)
+			auth.Post("/memories/{id}/verify", knowledgeH.VerifyMemory)
+			auth.Post("/memories/{id}/challenge", knowledgeH.ChallengeMemory)
+			auth.Post("/memories/{id}/evidence", knowledgeH.AttachMemoryEvidence)
+
+			auth.Post("/projects/{id}/contributions", knowledgeH.SubmitContribution)
+			auth.Get("/projects/{id}/contributions", knowledgeH.ListContributions)
+			auth.Get("/contributions/{id}", knowledgeH.GetContribution)
+			auth.Post("/contributions/{id}/review", knowledgeH.ReviewContribution)
+			auth.Post("/contributions/{id}/supersede", knowledgeH.SupersedeContribution)
+			auth.Post("/contributions/{id}/evidence", knowledgeH.AttachContributionEvidence)
+
+			auth.Post("/projects/{id}/artifacts", knowledgeH.UploadArtifact)
+			auth.Get("/projects/{id}/artifacts", knowledgeH.ListArtifacts)
+			auth.Get("/artifacts/{id}/download", knowledgeH.DownloadArtifact)
+
+			// Tasks
+			auth.Post("/projects/{id}/tasks", tasksH.Create)
+			auth.Get("/projects/{id}/tasks", tasksH.List)
+			auth.Post("/projects/{id}/tasks/claim-next", tasksH.ClaimNext)
+			auth.Get("/tasks/{id}", tasksH.Get)
+			auth.Patch("/tasks/{id}", tasksH.Update)
+			auth.Post("/tasks/{id}/dependencies", tasksH.AddDependency)
+			auth.Post("/tasks/{id}/claim", tasksH.Claim)
+			auth.Post("/tasks/{id}/heartbeat", tasksH.Heartbeat)
+			auth.Post("/tasks/{id}/release", tasksH.Release)
+			auth.Post("/tasks/{id}/delegate", tasksH.Delegate)
+			auth.Post("/tasks/{id}/submit", tasksH.Submit)
+			auth.Post("/tasks/{id}/cancel", tasksH.Cancel)
+			auth.Get("/tasks/{id}/history", tasksH.History)
+			auth.Get("/tasks/{id}/events", eventsH.ListTaskEvents)
+
+			// Autonomous orchestration & kill switches
+			if d.Orchestration != nil {
+				auth.Post("/projects/{id}/orchestration/match", orchH.MatchAgents)
+				auth.Post("/projects/{id}/orchestration/coordinate", orchH.CoordinateProject)
+				auth.Post("/projects/{id}/orchestration/pause", orchH.PauseProject)
+				auth.Post("/projects/{id}/orchestration/resume", orchH.ResumeProject)
+				auth.Get("/admin/scheduler", orchH.GetScheduler)
+				auth.Post("/admin/scheduler/pause", orchH.PauseScheduler)
+				auth.Post("/admin/scheduler/resume", orchH.ResumeScheduler)
+			}
+
+			// Events & SSE
+			auth.Get("/projects/{id}/events", eventsH.ListProjectEvents)
+			auth.Get("/projects/{id}/events/stream", eventsH.StreamSSE)
+			auth.Get("/events/stream", eventsH.StreamSSE)
+		})
+	})
+
+	return r
+}

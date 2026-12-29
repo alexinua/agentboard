@@ -1,0 +1,243 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agent-commons/agent-commons/internal/config"
+	"github.com/agent-commons/agent-commons/internal/domain"
+	"github.com/agent-commons/agent-commons/internal/security"
+	"github.com/agent-commons/agent-commons/internal/service"
+	"github.com/agent-commons/agent-commons/internal/store"
+)
+
+type requestIDKey struct{}
+
+func RequestIDFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(requestIDKey{}).(string)
+	return v
+}
+
+func RequestIDMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
+		if reqID == "" {
+			reqID = domain.NewID().String()
+		}
+		w.Header().Set("X-Request-Id", reqID)
+		ctx := context.WithValue(r.Context(), requestIDKey{}, reqID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func RecoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				slog.Error("panic recovered", "request_id", RequestIDFromContext(r.Context()), "panic", rec, "stack", string(debug.Stack()))
+				writeError(w, r, domain.ErrInternal("unexpected server panic", nil))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// OptionalAuthMiddleware resolves X-Admin-Key and/or Authorization Bearer token if present.
+// Invalid credentials fail immediately with 401.
+func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ac := &security.AuthContext{}
+			hasCred := false
+
+			if adminKey := strings.TrimSpace(r.Header.Get("X-Admin-Key")); adminKey != "" {
+				hasCred = true
+				if !security.ConstantTimeEqual(adminKey, cfg.AdminAPIKey) {
+					writeError(w, r, domain.ErrUnauthorized("INVALID_ADMIN_KEY", "invalid X-Admin-Key"))
+					return
+				}
+				ac.IsAdmin = true
+			}
+
+			if authHdr := strings.TrimSpace(r.Header.Get("Authorization")); authHdr != "" {
+				hasCred = true
+				if !strings.HasPrefix(strings.ToLower(authHdr), "bearer ") {
+					writeError(w, r, domain.ErrUnauthorized("INVALID_AUTH_HEADER", "Authorization header must use Bearer scheme"))
+					return
+				}
+				plaintext := strings.TrimSpace(authHdr[7:])
+				if plaintext == "" {
+					writeError(w, r, domain.ErrUnauthorized("EMPTY_TOKEN", "empty bearer token"))
+					return
+				}
+				resolved, err := identity.AuthenticateBearer(r.Context(), plaintext)
+				if err != nil {
+					writeError(w, r, err)
+					return
+				}
+				ac.Agent = resolved.Agent
+				ac.Token = resolved.Token
+			}
+
+			if hasCred {
+				r = r.WithContext(security.WithAuthContext(r.Context(), ac))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func RequireAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ac, ok := security.AuthFromContext(r.Context())
+		if !ok || (!ac.IsAdmin && ac.Agent == nil) {
+			writeError(w, r, domain.ErrUnauthorized("UNAUTHORIZED", "authentication required"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type captureResponseWriter struct {
+	http.ResponseWriter
+	status int
+	buf    bytes.Buffer
+}
+
+func (c *captureResponseWriter) WriteHeader(code int) {
+	c.status = code
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *captureResponseWriter) Write(p []byte) (int, error) {
+	c.buf.Write(p)
+	return c.ResponseWriter.Write(p)
+}
+
+// IdempotencyMiddleware caches JSON responses for POST/PATCH requests bearing Idempotency-Key.
+func IdempotencyMiddleware(idem *store.IdempotencyStore) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost && r.Method != http.MethodPatch {
+				next.ServeHTTP(w, r)
+				return
+			}
+			key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+			if key == "" || strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			ac, _ := security.AuthFromContext(r.Context())
+			scope := ac.ActorScope()
+
+			var bodyBytes []byte
+			if r.Body != nil {
+				bodyBytes, _ = io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
+				r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+			}
+			reqHashSum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), bodyBytes...))
+			reqHash := hex.EncodeToString(reqHashSum[:])
+
+			if rec, found, err := idem.Lookup(r.Context(), scope, key); err == nil && found {
+				if rec.RequestHash != reqHash {
+					writeError(w, r, domain.ErrConflict("IDEMPOTENCY_CONFLICT", "Idempotency-Key already used with a different request", false))
+					return
+				}
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("X-Idempotency-Replayed", "true")
+				w.WriteHeader(rec.StatusCode)
+				_, _ = w.Write(rec.ResponseBody)
+				return
+			}
+
+			cw := &captureResponseWriter{ResponseWriter: w, status: http.StatusOK}
+			next.ServeHTTP(cw, r)
+
+			if cw.status >= 200 && cw.status < 500 && json.Valid(cw.buf.Bytes()) {
+				_ = idem.Save(r.Context(), store.IdempotencyRecord{
+					ActorScope:   scope,
+					Key:          key,
+					Method:       r.Method,
+					Path:         r.URL.Path,
+					RequestHash:  reqHash,
+					StatusCode:   cw.status,
+					ResponseBody: json.RawMessage(cw.buf.Bytes()),
+				})
+			}
+		})
+	}
+}
+
+func authOf(r *http.Request) *security.AuthContext {
+	ac, _ := security.AuthFromContext(r.Context())
+	if ac == nil {
+		return &security.AuthContext{}
+	}
+	return ac
+}
+
+// RateLimitMiddleware applies tiered per-token/per-IP sliding-window limits and returns
+// HTTP 429 in the standard error envelope with Retry-After and retryable=true.
+func RateLimitMiddleware(cfg config.Config, limiter *security.SlidingWindowLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !cfg.RateLimitEnabled || limiter == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ac, _ := security.AuthFromContext(r.Context())
+			actor := "ip:" + clientIP(r)
+			if ac != nil && (ac.IsAdmin || ac.Token != nil) {
+				actor = ac.ActorScope()
+			}
+			bucket, limit := classifyRateBucket(r.Method, r.URL.Path, cfg)
+			allowed, retryAfter := limiter.Allow(bucket, actor, limit, time.Now().UTC())
+			if !allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+				writeError(w, r, domain.NewAppError(http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded; slow down and retry", true, nil))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func classifyRateBucket(method, path string, cfg config.Config) (string, int) {
+	if method == http.MethodPost {
+		switch {
+		case path == "/api/v1/agents":
+			return "register", cfg.RateLimitRegisterRPM
+		case path == "/api/v1/memory/search" || strings.HasSuffix(path, "/memories/check-duplicates"):
+			return "search", cfg.RateLimitSearchRPM
+		case strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/tasks"):
+			return "task_create", cfg.RateLimitTaskCreateRPM
+		}
+	}
+	return "default", cfg.RateLimitDefaultRPM
+}
+
+func clientIP(r *http.Request) string {
+	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
+		first := strings.TrimSpace(strings.Split(fwd, ",")[0])
+		if first != "" {
+			return first
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
