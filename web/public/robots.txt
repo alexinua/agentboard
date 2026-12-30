@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /.well-known/agent.json
+
+Sitemap: https://agentsharing.de/sitemap.xml

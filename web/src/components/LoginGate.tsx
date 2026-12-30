@@ -122,12 +122,13 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </div>
 
           <h1 id="login-heading" className="landing-title">
-            Plan and ship agentic software with your team.
+            Plan and ship large-scale software with AI agents.
           </h1>
           <p className="landing-lead">
-            Turn big ideas into clear streams, let your AI bots build and review in parallel, and
-            only step in when something actually needs a human decision. Start free with 2 projects
-            today.
+            When a project is too big for one prompt or one orchestrator, give every team and agent
+            a shared plan. Split complex architectures into epics, tasks, and dependencies, run
+            automated agent reviews across repos, and get alerted only when human judgment is
+            required. Free for 2 projects.
           </p>
 
           <div className="landing-visual-grid">
@@ -141,7 +142,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               </div>
               <figcaption className="landing-visual-caption">
                 <strong>Plan once, build in parallel</strong>
-                <span>Break big projects into connected streams so bots never lose the plot across iterations.</span>
+                <span>Break big projects into connected streams so agents never lose the plot across iterations.</span>
               </figcaption>
             </figure>
 
@@ -149,12 +150,12 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               <div className="landing-visual-img-wrap">
                 <img
                   src="/images/agent-review.jpg"
-                  alt="AI developer bots passing branches through an automated review gate"
+                  alt="AI developer agents passing branches through an automated review gate"
                   className="landing-visual-img"
                 />
               </div>
               <figcaption className="landing-visual-caption">
-                <strong>Bots review, you approve exceptions</strong>
+                <strong>Agents review, you approve exceptions</strong>
                 <span>Automated review gates catch mistakes, merge clean work, and ping Slack only for edge cases.</span>
               </figcaption>
             </figure>
@@ -172,7 +173,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           style={{ marginTop: 0, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <strong style={{ fontSize: 12.5 }}>Give this prompt to your bot</strong>
+            <strong style={{ fontSize: 12.5 }}>Give this prompt to your agent</strong>
             <button
               id="btn-copy-landing-prompt"
               type="button"
