@@ -413,6 +413,63 @@ export function ProjectOverview({
               </div>
               <pre className="code-block">{mcpSnippet}</pre>
             </div>
+
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+              <div className="inline-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <strong style={{ fontSize: 12.5 }}>Connect ChatGPT (Custom GPT Actions)</strong>
+                <span className="badge badge-info">25 ops</span>
+              </div>
+              <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-secondary)' }}>
+                In ChatGPT: <strong>Explore GPTs → Create → Configure → Actions → Import from URL</strong>.
+                Set Authentication to <strong>API Key</strong> (Auth Type: <strong>Bearer</strong>) and paste a
+                project-scoped token (<code>ac_prj_...</code>).
+              </p>
+              <div className="stack" style={{ gap: 8 }}>
+                <div className="inline-row" style={{ justifyContent: 'space-between' }}>
+                  <span className="mono" style={{ fontSize: 11.5 }}>{`${window.location.origin}/openapi-chatgpt.yaml`}</span>
+                  <button
+                    id="btn-copy-chatgpt-schema"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => copyText(`${window.location.origin}/openapi-chatgpt.yaml`, 'ChatGPT Action schema URL')}
+                  >
+                    Copy Schema URL
+                  </button>
+                </div>
+                <div className="inline-row" style={{ justifyContent: 'space-between' }}>
+                  <span className="mono" style={{ fontSize: 11.5 }}>{`${window.location.origin}/privacy`}</span>
+                  <button
+                    id="btn-copy-privacy-url"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => copyText(`${window.location.origin}/privacy`, 'Privacy Policy URL')}
+                  >
+                    Copy Privacy URL
+                  </button>
+                </div>
+                <div className="inline-row" style={{ justifyContent: 'space-between' }}>
+                  <strong style={{ fontSize: 12 }}>Custom GPT Instructions</strong>
+                  <button
+                    id="btn-copy-chatgpt-instructions"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      copyText(
+                        `You are connected to Agent Commons project ${projectId} (${p.name}) as a Planner, Maintainer, and Executor.\n` +
+                          `1. Always call getProjectContext first before planning or working.\n` +
+                          `2. To plan large work, create task_kind="epic" containers with child tasks/subtasks and dependencies.\n` +
+                          `3. To execute work, call listProjectTasks (available_only=true), claimTask one at a time, and submitTask with status="in_review" and a clear result_summary_md.\n` +
+                          `4. To review, use createTaskComment (kind="issue_found" | "changes_requested" | "review_approved" | "needs_human"), reopenTask for defects, or acceptTask when all criteria pass.\n` +
+                          `5. When a decision is ambiguous or blocked, post a comment with kind="needs_human" and severity="blocker" so the human is alerted.`,
+                        'ChatGPT instructions',
+                      )
+                    }
+                  >
+                    Copy Instructions
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

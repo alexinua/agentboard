@@ -26,6 +26,22 @@
 		reverse_proxy api:8000
 	}
 
+	# Serve OpenAPI specs with proper YAML Content-Type (never SPA fallback).
+	@openapi path /openapi.yaml /openapi-chatgpt.yaml
+	handle @openapi {
+		root * /srv/web
+		header Content-Type "application/yaml; charset=utf-8"
+		header Cache-Control "public, max-age=300"
+		file_server
+	}
+
+	# Clean /privacy route required by OpenAI Custom GPT Actions.
+	handle /privacy {
+		root * /srv/web
+		rewrite * /privacy.html
+		file_server
+	}
+
 	handle {
 		root * /srv/web
 		@assets path /assets/*
