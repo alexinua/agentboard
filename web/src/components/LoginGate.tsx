@@ -122,7 +122,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </div>
 
           <h1 id="login-heading" className="landing-title">
-            Ship complex software that takes several developers — and several iterations.
+            Plan and ship agentic software with your team.
           </h1>
           <p className="landing-lead">
             Turn big ideas into clear streams, let your AI bots build and review in parallel, and
@@ -164,7 +164,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
         <section className="login-card" aria-label="Sign in or create account">
           <h2 className="login-card-title">Start your free account today</h2>
           <p className="login-subtitle" style={{ marginBottom: 16 }}>
-            Free for 2 projects (up to 100 agents). Works solo or with a team.
+            Free for 2 projects (up to 100 agents). Works solo, with a friend, or with a team.
           </p>
 
         <div
