@@ -62,7 +62,7 @@ func PresetDefaults(mode string) (allowSelfReview bool, mergeMode string, ok boo
 	case ProjectModeOpenSource:
 		return false, MergeModeAutoMergeCI, true
 	case ProjectModeSolo:
-		return true, MergeModeAutoMergeCI, true
+		return true, MergeModeAutoMergeDirect, true
 	case ProjectModeTeam:
 		return false, MergeModeAutoMergeCI, true
 	default:

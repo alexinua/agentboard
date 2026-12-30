@@ -207,11 +207,28 @@ func (s *ProjectStore) CreateProject(ctx context.Context, p domain.Project, crea
 		p.Settings = json.RawMessage(`{"autonomy":{"enabled":true,"max_tasks_per_day":30,"max_active_tasks":10,"max_delegation_depth":3,"max_child_tasks":5,"max_daily_compute_budget":20}}`)
 	}
 
+	var memberCount int
+	_ = tx.QueryRow(ctx, `SELECT COUNT(*)::int FROM workspace_members WHERE workspace_id = $1`, p.WorkspaceID).Scan(&memberCount)
+	projectMode := domain.ProjectModeTeam
+	allowSelfReview := false
+	mergeMode := domain.MergeModeAutoMergeCI
+	if memberCount <= 1 {
+		projectMode = domain.ProjectModeSolo
+		allowSelfReview = true
+		mergeMode = domain.MergeModeAutoMergeDirect
+	}
+
 	err = tx.QueryRow(ctx, `
-		INSERT INTO projects (id, workspace_id, region, name, slug, description, goal, brief_md, repo_url, visibility, status, settings, created_by, created_by_agent_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		INSERT INTO projects (
+			id, workspace_id, region, name, slug, description, goal, brief_md, repo_url,
+			visibility, status, settings, created_by, created_by_agent_id,
+			project_mode, allow_self_review, merge_mode
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING revision, created_at, updated_at
-	`, p.ID, p.WorkspaceID, p.Region, p.Name, p.Slug, p.Description, p.Goal, p.BriefMD, p.RepoURL, p.Visibility, p.Status, p.Settings, p.CreatedBy, creatorAgentID).
+	`, p.ID, p.WorkspaceID, p.Region, p.Name, p.Slug, p.Description, p.Goal, p.BriefMD, p.RepoURL,
+		p.Visibility, p.Status, p.Settings, p.CreatedBy, creatorAgentID,
+		projectMode, allowSelfReview, mergeMode).
 		Scan(&p.Revision, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -328,11 +345,17 @@ func (s *ProjectStore) UpdateProject(ctx context.Context, id uuid.UUID, req doma
 func (s *ProjectStore) GetProjectAgentRole(ctx context.Context, projectID, agentID uuid.UUID) (string, error) {
 	var role string
 	err := s.db.Read.QueryRow(ctx, `
-		SELECT COALESCE(
-			(SELECT pa.role FROM project_agents pa WHERE pa.project_id = p.id AND pa.agent_id = $2),
-			(SELECT wa.role FROM workspace_agents wa WHERE wa.workspace_id = p.workspace_id AND wa.agent_id = $2),
-			CASE WHEN p.visibility = 'public' AND w.visibility = 'public' THEN 'observer' ELSE '' END
-		)
+		SELECT CASE
+			WHEN p.project_mode = 'solo'
+			     AND w.owner_id IS NOT NULL
+			     AND EXISTS (SELECT 1 FROM agents a WHERE a.id = $2 AND a.owner_id = w.owner_id)
+				THEN 'owner'
+			ELSE COALESCE(
+				(SELECT pa.role FROM project_agents pa WHERE pa.project_id = p.id AND pa.agent_id = $2),
+				(SELECT wa.role FROM workspace_agents wa WHERE wa.workspace_id = p.workspace_id AND wa.agent_id = $2),
+				CASE WHEN p.visibility = 'public' AND w.visibility = 'public' THEN 'observer' ELSE '' END
+			)
+		END
 		FROM projects p
 		JOIN workspaces w ON w.id = p.workspace_id
 		WHERE p.id = $1 AND p.kind = 'standard'

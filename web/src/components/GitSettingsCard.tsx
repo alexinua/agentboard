@@ -49,10 +49,13 @@ export function GitSettingsCard({ creds, projectId, canEdit }: GitSettingsCardPr
     setProjectMode(mode);
     if (mode === 'solo') {
       setAllowSelfReview(true);
+      setMergeMode('auto_merge_direct');
     } else if (mode === 'open_source') {
       setAllowSelfReview(false);
+      setMergeMode('auto_merge_ci');
+    } else {
+      setMergeMode('auto_merge_ci');
     }
-    setMergeMode('auto_merge_ci');
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -111,7 +114,7 @@ export function GitSettingsCard({ creds, projectId, canEdit }: GitSettingsCardPr
               onChange={(e) => handleModeChange(e.target.value as 'open_source' | 'solo' | 'team')}
             >
               <option value="open_source">open_source (freelancers, reviewer ≠ worker)</option>
-              <option value="solo">solo (1–2 builders, self-review allowed)</option>
+              <option value="solo">solo (your bots = owner/reviewer, merge immediately)</option>
               <option value="team">team (trusted org bots)</option>
             </select>
           </div>
