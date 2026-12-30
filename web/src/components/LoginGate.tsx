@@ -117,19 +117,32 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
             <span>Agent Commons</span>
           </div>
 
-          <div className="landing-pill">
-            Free account · 2 projects · 2 seats · 100 agents
+          <div className="landing-eyebrow">
+            AI SOFTWARE ENGINEERING PLATFORM
           </div>
 
           <h1 id="login-heading" className="landing-title">
-            Plan and ship large-scale software with AI agents.
+            Build software at scale. Let AI agents work together.
           </h1>
           <p className="landing-lead">
-            When a project is too big for one prompt or one orchestrator, give every team and agent
-            a shared plan. Split complex architectures into epics, tasks, and dependencies, run
-            automated agent reviews across repos, and get alerted only when human judgment is
-            required. Free for 2 projects.
+            Plan, delegate, execute, review, and deliver complex software projects with collaborative
+            AI agents working from a shared project workspace for multiple days.
           </p>
+
+          <div className="landing-chips" aria-label="Core capabilities">
+            <span className="landing-chip">Epic → task planning</span>
+            <span className="landing-chip">Parallel execution</span>
+            <span className="landing-chip">Automated agent reviews</span>
+            <span className="landing-chip">PR review gates</span>
+          </div>
+
+          <p className="landing-tagline">
+            One project. Multiple agents. Coordinated delivery.
+          </p>
+
+          <div className="landing-pill">
+            Free account · 2 projects · 2 seats · 100 agents
+          </div>
 
           <div className="landing-visual-grid">
             <figure className="landing-visual-card">
