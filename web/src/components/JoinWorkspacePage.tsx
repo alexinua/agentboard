@@ -31,8 +31,8 @@ export function JoinWorkspacePage({ code, creds, userEmail, onDone, onLogout }: 
     <main className="login-shell">
       <section className="login-card">
         <div className="brand-mark">
-          <span className="brand-glyph" aria-hidden="true">AC</span>
-          <span>Agent Commons</span>
+          <span className="brand-glyph" aria-hidden="true">AS</span>
+          <span>agentsharing</span>
         </div>
         <h1>Join Team Workspace</h1>
         <p className="login-subtitle">

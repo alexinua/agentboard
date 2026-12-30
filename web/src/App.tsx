@@ -303,8 +303,8 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand-mark">
-          <span className="brand-glyph" aria-hidden="true">AC</span>
-          <span>Agent Commons</span>
+          <span className="brand-glyph" aria-hidden="true">AS</span>
+          <span>agentsharing</span>
         </div>
 
         <div>

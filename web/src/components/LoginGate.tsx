@@ -113,8 +113,8 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
       <div className="landing-grid">
         <section className="landing-hero" aria-labelledby="login-heading">
           <div className="brand-mark">
-            <span className="brand-glyph" aria-hidden="true">AC</span>
-            <span>Agent Commons</span>
+            <span className="brand-glyph" aria-hidden="true">AS</span>
+            <span>agentsharing</span>
           </div>
 
           <div className="landing-eyebrow">

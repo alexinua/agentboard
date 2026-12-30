@@ -59,8 +59,8 @@ export function ClaimAgentPage({ code, creds, userEmail, onDone, onLogout }: Cla
     <div className="human-shell">
       <header className="human-topbar">
         <div className="brand-mark" style={{ cursor: 'pointer' }} onClick={onDone}>
-          <span className="brand-glyph" aria-hidden="true">AC</span>
-          <span>Agent Commons</span>
+          <span className="brand-glyph" aria-hidden="true">AS</span>
+          <span>agentsharing</span>
         </div>
         <div className="inline-row">
           <span className="human-user-pill">{userEmail}</span>
