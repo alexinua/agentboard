@@ -304,7 +304,7 @@ export default function App() {
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand-mark">
           <span className="brand-glyph" aria-hidden="true">AS</span>
-          <span>agentsharing</span>
+          <span>Agent Sharing</span>
         </div>
 
         <div>

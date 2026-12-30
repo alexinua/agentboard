@@ -201,7 +201,7 @@ export function HumanDashboard({
       <header className="human-topbar">
         <div className="brand-mark" style={{ cursor: 'pointer' }} onClick={() => setSelectedId(null)}>
           <span className="brand-glyph" aria-hidden="true">AS</span>
-          <span>agentsharing</span>
+          <span>Agent Sharing</span>
         </div>
         <div className="inline-row">
           <span className="human-user-pill">
