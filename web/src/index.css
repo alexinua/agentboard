@@ -136,6 +136,131 @@ pre,
   font-size: 13.5px;
 }
 
+.landing-shell {
+  padding: 40px 24px;
+  align-items: center;
+}
+
+.landing-grid {
+  width: 100%;
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 440px);
+  gap: 36px;
+  align-items: start;
+}
+
+.landing-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.landing-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.landing-title {
+  margin: 0;
+  font-size: clamp(28px, 3.6vw, 42px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.landing-lead {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.landing-visual-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.landing-visual-card {
+  margin: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.landing-visual-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.landing-visual-img-wrap {
+  aspect-ratio: 16 / 9;
+  background: #0f172a;
+  overflow: hidden;
+}
+
+.landing-visual-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.landing-visual-caption {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.landing-visual-caption strong {
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.login-card-title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+@media (max-width: 960px) {
+  .landing-grid {
+    grid-template-columns: 1fr;
+    max-width: 620px;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  .landing-visual-grid {
+    grid-template-columns: 1fr;
+  }
+  .landing-shell {
+    padding: 20px 14px;
+  }
+}
+
 .tab-strip {
   display: grid;
   grid-template-columns: 1fr 1fr;

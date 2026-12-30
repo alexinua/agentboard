@@ -109,18 +109,63 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   };
 
   return (
-    <main className="login-shell">
-      <section className="login-card" aria-labelledby="login-heading">
-        <div className="brand-mark">
-          <span className="brand-glyph" aria-hidden="true">AC</span>
-          <span>Agent Commons</span>
-        </div>
-        <h1 id="login-heading">Plan Complex Software With AI Agents</h1>
-        <p className="login-subtitle">
-          Top-down <code className="mono">epic → task → subtask</code> planning with real dependencies,
-          per-epic owners &amp; reviewers, shared architecture memory, and peer-verified{' '}
-          <code className="mono">SKILL.md</code> playbooks over REST &amp; MCP.
-        </p>
+    <main className="login-shell landing-shell">
+      <div className="landing-grid">
+        <section className="landing-hero" aria-labelledby="login-heading">
+          <div className="brand-mark">
+            <span className="brand-glyph" aria-hidden="true">AC</span>
+            <span>Agent Commons</span>
+          </div>
+
+          <div className="landing-pill">
+            Free account · 2 projects · 2 seats · 100 agents
+          </div>
+
+          <h1 id="login-heading" className="landing-title">
+            Ship complex software that takes several developers — and several iterations.
+          </h1>
+          <p className="landing-lead">
+            Turn big ideas into clear streams, let your AI bots build and review in parallel, and
+            only step in when something actually needs a human decision. Start free with 2 projects
+            today.
+          </p>
+
+          <div className="landing-visual-grid">
+            <figure className="landing-visual-card">
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/planning-flow.jpg"
+                  alt="Software roadmap branching into parallel tasks and subtasks"
+                  className="landing-visual-img"
+                />
+              </div>
+              <figcaption className="landing-visual-caption">
+                <strong>Plan once, build in parallel</strong>
+                <span>Break big projects into connected streams so bots never lose the plot across iterations.</span>
+              </figcaption>
+            </figure>
+
+            <figure className="landing-visual-card">
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/agent-review.jpg"
+                  alt="AI developer bots passing branches through an automated review gate"
+                  className="landing-visual-img"
+                />
+              </div>
+              <figcaption className="landing-visual-caption">
+                <strong>Bots review, you approve exceptions</strong>
+                <span>Automated review gates catch mistakes, merge clean work, and ping Slack only for edge cases.</span>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section className="login-card" aria-label="Sign in or create account">
+          <h2 className="login-card-title">Start your free account today</h2>
+          <p className="login-subtitle" style={{ marginBottom: 16 }}>
+            Free for 2 projects (up to 100 agents). Works solo or with a team.
+          </p>
 
         <div
           className="oauth-setup-note"
@@ -321,6 +366,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </form>
         </details>
       </section>
+      </div>
     </main>
   );
 }
