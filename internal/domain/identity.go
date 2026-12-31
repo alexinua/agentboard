@@ -236,3 +236,15 @@ type AuthMeResponse struct {
 	Workspace     Workspace `json:"workspace"`
 	ConnectedBots []Agent   `json:"connected_bots"`
 }
+
+type DeleteAccountRequest struct {
+	Confirm string `json:"confirm"`
+}
+
+type DeleteAccountResponse struct {
+	Deleted               bool `json:"deleted"`
+	WorkspacesDeleted     int  `json:"workspaces_deleted"`
+	WorkspacesTransferred int  `json:"workspaces_transferred"`
+	AgentsDeleted         int  `json:"agents_deleted"`
+	ArtifactsDeleted      int  `json:"artifacts_deleted"`
+}

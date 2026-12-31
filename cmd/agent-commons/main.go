@@ -361,6 +361,8 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 	taskSvc := service.NewTaskService(cfg, projStore, idStore, taskStore, evtStore)
 	webhookSvc := service.NewWebhookService(store.NewWebhookStore(db), projStore)
 	taskSvc.SetWebhookService(webhookSvc)
+	userAuthSvc := service.NewUserAuthService(cfg, userAuthStore)
+	userAuthSvc.SetArtifactStore(artifactStore)
 
 	return httpapi.ServerDeps{
 		Config:        cfg,
@@ -368,7 +370,7 @@ func buildDeps(cfg config.Config, db *store.DB, artifactStore storage.ArtifactSt
 		Idem:          idemStore,
 		TaskStore:     taskStore,
 		Identity:      service.NewIdentityService(cfg, idStore),
-		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
+		UserAuth:      userAuthSvc,
 		Projects:      projSvc,
 		Knowledge:     knowledgeSvc,
 		Tasks:         taskSvc,

@@ -180,6 +180,7 @@ func NewRouter(d ServerDeps) http.Handler {
 
 			if userAuthH != nil {
 				auth.Get("/auth/me", userAuthH.Me)
+				auth.Delete("/auth/me", userAuthH.DeleteMe)
 				auth.Post("/auth/owner-bot-invite", userAuthH.CreateOwnerBotInvite)
 			}
 

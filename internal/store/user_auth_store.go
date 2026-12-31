@@ -492,3 +492,232 @@ func (s *UserAuthStore) ListWorkspaceBots(ctx context.Context, workspaceID uuid.
 	}
 	return out, rows.Err()
 }
+
+// DeleteUserAccount permanently erases a user account and all exclusively owned data
+// (solo workspaces, projects, tasks, memories, artifacts, owned agents, sessions, OAuth
+// identities, and matching contact inquiries) in a single transaction.
+// Shared workspaces with other human members have ownership transferred to the next
+// remaining owner/admin/member instead of being deleted.
+// Returns deletion counts plus artifact storage URIs to remove from blob storage after commit.
+func (s *UserAuthStore) DeleteUserAccount(ctx context.Context, userID uuid.UUID) (domain.DeleteAccountResponse, []string, error) {
+	var res domain.DeleteAccountResponse
+
+	tx, err := s.db.Write.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return res, nil, fmt.Errorf("begin delete user account tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var (
+		userEmail    string
+		ownerAgentID *uuid.UUID
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT email, owner_agent_id
+		FROM users
+		WHERE id = $1
+		FOR UPDATE
+	`, userID).Scan(&userEmail, &ownerAgentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return res, nil, domain.ErrNotFound("USER_NOT_FOUND", "user account not found")
+		}
+		return res, nil, fmt.Errorf("lock user for deletion: %w", err)
+	}
+
+	// 1. Inspect workspaces owned by this user: transfer shared workspaces, mark solo ones for deletion.
+	wsRows, err := tx.Query(ctx, `
+		SELECT id FROM workspaces WHERE owner_id = $1 ORDER BY id FOR UPDATE
+	`, userID)
+	if err != nil {
+		return res, nil, fmt.Errorf("list owned workspaces: %w", err)
+	}
+	var ownedWorkspaceIDs []uuid.UUID
+	for wsRows.Next() {
+		var wsID uuid.UUID
+		if err := wsRows.Scan(&wsID); err != nil {
+			wsRows.Close()
+			return res, nil, err
+		}
+		ownedWorkspaceIDs = append(ownedWorkspaceIDs, wsID)
+	}
+	wsRows.Close()
+	if err := wsRows.Err(); err != nil {
+		return res, nil, err
+	}
+
+	var soloWorkspaceIDs []uuid.UUID
+	for _, wsID := range ownedWorkspaceIDs {
+		var nextOwner uuid.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT user_id
+			FROM workspace_members
+			WHERE workspace_id = $1 AND user_id <> $2
+			ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, created_at ASC
+			LIMIT 1
+		`, wsID, userID).Scan(&nextOwner)
+		if err == nil {
+			if _, err := tx.Exec(ctx, `UPDATE workspaces SET owner_id = $2, updated_at = now() WHERE id = $1`, wsID, nextOwner); err != nil {
+				return res, nil, fmt.Errorf("transfer workspace ownership: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE workspace_members SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2`, wsID, nextOwner); err != nil {
+				return res, nil, fmt.Errorf("promote next workspace owner: %w", err)
+			}
+			res.WorkspacesTransferred++
+		} else if errors.Is(err, pgx.ErrNoRows) {
+			soloWorkspaceIDs = append(soloWorkspaceIDs, wsID)
+		} else {
+			return res, nil, fmt.Errorf("check remaining workspace members: %w", err)
+		}
+	}
+
+	// 2. Collect all agents owned by this user (including their internal console agent) and their personal vault projects.
+	agRows, err := tx.Query(ctx, `
+		SELECT id, vault_project_id
+		FROM agents
+		WHERE owner_id = $1 OR ($2::uuid IS NOT NULL AND id = $2)
+		FOR UPDATE
+	`, userID, ownerAgentID)
+	if err != nil {
+		return res, nil, fmt.Errorf("list owned agents: %w", err)
+	}
+	var (
+		ownedAgentIDs   []uuid.UUID
+		vaultProjectIDs []uuid.UUID
+	)
+	for agRows.Next() {
+		var (
+			agID    uuid.UUID
+			vaultID *uuid.UUID
+		)
+		if err := agRows.Scan(&agID, &vaultID); err != nil {
+			agRows.Close()
+			return res, nil, err
+		}
+		ownedAgentIDs = append(ownedAgentIDs, agID)
+		if vaultID != nil {
+			vaultProjectIDs = append(vaultProjectIDs, *vaultID)
+		}
+	}
+	agRows.Close()
+	if err := agRows.Err(); err != nil {
+		return res, nil, err
+	}
+
+	// 3. Collect all project IDs that will be deleted (projects in solo workspaces + agent vault projects).
+	projSeen := make(map[uuid.UUID]struct{})
+	var projectIDsToDelete []uuid.UUID
+	addProjectID := func(pid uuid.UUID) {
+		if _, ok := projSeen[pid]; !ok {
+			projSeen[pid] = struct{}{}
+			projectIDsToDelete = append(projectIDsToDelete, pid)
+		}
+	}
+	if len(soloWorkspaceIDs) > 0 {
+		pRows, err := tx.Query(ctx, `SELECT id FROM projects WHERE workspace_id = ANY($1)`, soloWorkspaceIDs)
+		if err != nil {
+			return res, nil, fmt.Errorf("list solo workspace projects: %w", err)
+		}
+		for pRows.Next() {
+			var pid uuid.UUID
+			if err := pRows.Scan(&pid); err != nil {
+				pRows.Close()
+				return res, nil, err
+			}
+			addProjectID(pid)
+		}
+		pRows.Close()
+		if err := pRows.Err(); err != nil {
+			return res, nil, err
+		}
+	}
+	for _, vid := range vaultProjectIDs {
+		addProjectID(vid)
+	}
+
+	// 4. Collect artifact storage URIs to delete from blob storage after commit.
+	var artifactURIs []string
+	if len(projectIDsToDelete) > 0 {
+		aRows, err := tx.Query(ctx, `
+			SELECT DISTINCT storage_uri
+			FROM artifacts
+			WHERE project_id = ANY($1) AND storage_uri <> ''
+		`, projectIDsToDelete)
+		if err != nil {
+			return res, nil, fmt.Errorf("collect artifact storage uris: %w", err)
+		}
+		for aRows.Next() {
+			var uri string
+			if err := aRows.Scan(&uri); err != nil {
+				aRows.Close()
+				return res, nil, err
+			}
+			artifactURIs = append(artifactURIs, uri)
+		}
+		aRows.Close()
+		if err := aRows.Err(); err != nil {
+			return res, nil, err
+		}
+	}
+
+	// 5. Break circular references on users before cascading deletes.
+	if _, err := tx.Exec(ctx, `UPDATE users SET default_workspace_id = NULL, owner_agent_id = NULL WHERE id = $1`, userID); err != nil {
+		return res, nil, fmt.Errorf("clear user references: %w", err)
+	}
+
+	// 6. Delete solo workspaces (cascades projects, tasks, comments, memories, artifacts, webhooks, invites, subscriptions, events).
+	if len(soloWorkspaceIDs) > 0 {
+		tag, err := tx.Exec(ctx, `DELETE FROM workspaces WHERE id = ANY($1)`, soloWorkspaceIDs)
+		if err != nil {
+			return res, nil, fmt.Errorf("delete solo workspaces: %w", err)
+		}
+		res.WorkspacesDeleted = int(tag.RowsAffected())
+	}
+
+	// 7. Delete any personal vault projects not already removed with solo workspaces.
+	if len(vaultProjectIDs) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM projects WHERE id = ANY($1)`, vaultProjectIDs); err != nil {
+			return res, nil, fmt.Errorf("delete vault projects: %w", err)
+		}
+	}
+
+	// 8. Delete owned agents (cascades tokens, KV, claims, share grants, skills).
+	if len(ownedAgentIDs) > 0 {
+		tag, err := tx.Exec(ctx, `DELETE FROM agents WHERE id = ANY($1)`, ownedAgentIDs)
+		if err != nil {
+			return res, nil, fmt.Errorf("delete owned agents: %w", err)
+		}
+		res.AgentsDeleted = int(tag.RowsAffected())
+	}
+
+	// 9. Clean up empty credit accounts belonging to deleted agents/projects (preserving any double-entry ledger integrity).
+	if len(ownedAgentIDs) > 0 || len(projectIDsToDelete) > 0 {
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM credit_accounts ca
+			WHERE ((ca.owner_type = 'agent' AND ca.owner_id = ANY($1))
+			    OR (ca.owner_type = 'project_escrow' AND ca.owner_id = ANY($2)))
+			  AND NOT EXISTS (SELECT 1 FROM ledger_entries le WHERE le.account_id = ca.id)
+		`, ownedAgentIDs, projectIDsToDelete); err != nil {
+			return res, nil, fmt.Errorf("cleanup empty credit accounts: %w", err)
+		}
+	}
+
+	// 10. Remove any contact form inquiries submitted from this account's email address.
+	if strings.TrimSpace(userEmail) != "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM contact_messages WHERE LOWER(email) = LOWER($1)`, userEmail); err != nil {
+			return res, nil, fmt.Errorf("delete user contact messages: %w", err)
+		}
+	}
+
+	// 11. Delete the user record (cascades user_sessions, user_identities, remaining workspace_members).
+	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
+		return res, nil, fmt.Errorf("delete user: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return res, nil, fmt.Errorf("commit delete user account: %w", err)
+	}
+
+	res.Deleted = true
+	return res, artifactURIs, nil
+}

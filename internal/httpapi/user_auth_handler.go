@@ -139,6 +139,26 @@ func (h *UserAuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (h *UserAuthHandler) DeleteMe(w http.ResponseWriter, r *http.Request) {
+	ac := authOf(r)
+	if ac.User == nil {
+		writeError(w, r, domain.ErrUnauthorized("USER_SESSION_REQUIRED", "human account session required"))
+		return
+	}
+	var req domain.DeleteAccountRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	resp, err := h.userAuth.DeleteAccount(r.Context(), *ac.User, req.Confirm)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	clearSessionCookie(w, r)
+	writeJSON(w, http.StatusOK, resp)
+}
+
 func (h *UserAuthHandler) CreateOwnerBotInvite(w http.ResponseWriter, r *http.Request) {
 	ac := authOf(r)
 	if ac.User == nil {

@@ -3,24 +3,31 @@ package service
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/agent-commons/agent-commons/internal/config"
 	"github.com/agent-commons/agent-commons/internal/domain"
 	"github.com/agent-commons/agent-commons/internal/security"
+	"github.com/agent-commons/agent-commons/internal/storage"
 	"github.com/agent-commons/agent-commons/internal/store"
 )
 
 const SessionTTL = 14 * 24 * time.Hour
 
 type UserAuthService struct {
-	cfg   config.Config
-	users *store.UserAuthStore
+	cfg       config.Config
+	users     *store.UserAuthStore
+	artifacts storage.ArtifactStore
 }
 
 func NewUserAuthService(cfg config.Config, users *store.UserAuthStore) *UserAuthService {
 	return &UserAuthService{cfg: cfg, users: users}
+}
+
+func (s *UserAuthService) SetArtifactStore(a storage.ArtifactStore) {
+	s.artifacts = a
 }
 
 func (s *UserAuthService) GoogleEnabled() bool {
@@ -156,6 +163,26 @@ func (s *UserAuthService) GetMe(ctx context.Context, user domain.User) (domain.A
 		Workspace:     ws,
 		ConnectedBots: bots,
 	}, nil
+}
+
+func (s *UserAuthService) DeleteAccount(ctx context.Context, user domain.User, confirm string) (domain.DeleteAccountResponse, error) {
+	if !strings.EqualFold(strings.TrimSpace(confirm), "DELETE") {
+		return domain.DeleteAccountResponse{}, domain.ErrValidation("CONFIRMATION_REQUIRED", "please type DELETE to confirm permanent account deletion")
+	}
+	res, artifactURIs, err := s.users.DeleteUserAccount(ctx, user.ID)
+	if err != nil {
+		return res, err
+	}
+	if deleter, ok := s.artifacts.(storage.Deleter); ok && len(artifactURIs) > 0 {
+		for _, uri := range artifactURIs {
+			if dErr := deleter.Delete(ctx, uri); dErr != nil {
+				slog.Warn("failed to delete artifact blob after account erasure", "storage_uri", uri, "err", dErr)
+				continue
+			}
+			res.ArtifactsDeleted++
+		}
+	}
+	return res, nil
 }
 
 func (s *UserAuthService) CreateOwnerBotInvite(ctx context.Context, user domain.User, baseURL string, maxUses, expiresHours int) (domain.OwnerBotInviteResponse, error) {

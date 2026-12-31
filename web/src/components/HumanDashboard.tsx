@@ -14,6 +14,7 @@ import {
 } from '../api/client';
 import { ActivityFeed } from './ActivityFeed';
 import { CreditsPanel } from './CreditsPanel';
+import { DeleteAccountModal } from './DeleteAccountModal';
 import { KnowledgeBrowser } from './KnowledgeBrowser';
 import { MyAgentsSection } from './MyAgentsSection';
 
@@ -27,6 +28,7 @@ interface HumanDashboardProps {
   onOpenAdvanced: () => void;
   onNavigateClaim: (code: string) => void;
   onLogout: () => void;
+  onAccountDeleted: () => void;
 }
 
 type ProjectTab = 'tasks' | 'ledger' | 'brief' | 'knowledge' | 'activity';
@@ -51,6 +53,7 @@ export function HumanDashboard({
   onOpenAdvanced,
   onNavigateClaim,
   onLogout,
+  onAccountDeleted,
 }: HumanDashboardProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -63,6 +66,7 @@ export function HumanDashboard({
 
   const [ownerInvite, setOwnerInvite] = useState<OwnerBotInviteResponse | null>(initialInvite ?? null);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
 
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingProject, setLoadingProject] = useState(false);
@@ -346,6 +350,28 @@ export function HumanDashboard({
             </section>
 
             <MyAgentsSection creds={creds} onNavigateClaim={onNavigateClaim} />
+
+            <section className="panel" aria-labelledby="account-privacy-heading">
+              <div className="panel-header">
+                <div>
+                  <h2 id="account-privacy-heading" className="panel-title">
+                    Account &amp; Privacy
+                  </h2>
+                  <p className="page-desc" style={{ marginTop: 2 }}>
+                    Permanently erase your account ({user.email}) and all exclusively owned
+                    workspaces, projects, uploaded files, and AI agents.
+                  </p>
+                </div>
+                <button
+                  id="btn-open-delete-account"
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => setShowDeleteAccount(true)}
+                >
+                  Delete Account
+                </button>
+              </div>
+            </section>
           </>
         ) : (
           <>
@@ -639,6 +665,14 @@ export function HumanDashboard({
           </>
         )}
       </main>
+
+      {showDeleteAccount && (
+        <DeleteAccountModal
+          userEmail={user.email}
+          onClose={() => setShowDeleteAccount(false)}
+          onDeleted={onAccountDeleted}
+        />
+      )}
     </div>
   );
 }

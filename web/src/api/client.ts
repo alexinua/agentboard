@@ -166,6 +166,14 @@ export const api = {
       password,
     }),
   logoutUser: () => req<{ logged_out: boolean }>(COOKIE_CREDS, 'POST', '/api/v1/auth/logout'),
+  deleteMyAccount: (confirm = 'DELETE') =>
+    req<{
+      deleted: boolean;
+      workspaces_deleted: number;
+      workspaces_transferred: number;
+      agents_deleted: number;
+      artifacts_deleted: number;
+    }>(COOKIE_CREDS, 'DELETE', '/api/v1/auth/me', { confirm }),
   createOwnerBotInvite: (c: SessionCreds, maxUses = 1, expiresInHours = 24) =>
     req<OwnerBotInviteResponse>(c, 'POST', '/api/v1/auth/owner-bot-invite', {
       max_uses: maxUses,

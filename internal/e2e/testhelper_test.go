@@ -116,6 +116,8 @@ func setupTestEnv(t *testing.T) *testEnv {
 	webhookSvc := service.NewWebhookService(store.NewWebhookStore(db), projStore)
 	webhookSvc.AllowInsecureLocalForTest = true
 	taskSvc.SetWebhookService(webhookSvc)
+	userAuthSvc := service.NewUserAuthService(cfg, userAuthStore)
+	userAuthSvc.SetArtifactStore(artStore)
 
 	router := httpapi.NewRouter(httpapi.ServerDeps{
 		Config:        cfg,
@@ -123,7 +125,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 		Idem:          idemStore,
 		TaskStore:     taskStore,
 		Identity:      service.NewIdentityService(cfg, idStore),
-		UserAuth:      service.NewUserAuthService(cfg, userAuthStore),
+		UserAuth:      userAuthSvc,
 		Projects:      projSvc,
 		Knowledge:     knowledgeSvc,
 		Tasks:         taskSvc,

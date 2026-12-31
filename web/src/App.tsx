@@ -18,6 +18,7 @@ import { AgentExplorer } from './components/AgentExplorer';
 import { ClaimAgentPage } from './components/ClaimAgentPage';
 import { CommonsBrowser } from './components/CommonsBrowser';
 import { CreditsPanel } from './components/CreditsPanel';
+import { DeleteAccountModal } from './components/DeleteAccountModal';
 import { HumanDashboard } from './components/HumanDashboard';
 import { JoinWorkspacePage } from './components/JoinWorkspacePage';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
@@ -61,6 +62,7 @@ export default function App() {
   const [error, setError] = useState('');
 
   const [showCreateProject, setShowCreateProject] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [newWsName, setNewWsName] = useState('');
   const [newProjName, setNewProjName] = useState('');
   const [newProjSlug, setNewProjSlug] = useState('');
@@ -174,6 +176,21 @@ export default function App() {
     setProjects([]);
     setSelectedProjectId('');
     setView('overview');
+  };
+
+  const handleAccountDeleted = () => {
+    setShowDeleteAccount(false);
+    clearSession();
+    setCreds(null);
+    setUserAccount(null);
+    setInitialInvite(undefined);
+    setAdvancedMode(false);
+    setMe(null);
+    setWorkspaces([]);
+    setProjects([]);
+    setSelectedProjectId('');
+    setView('overview');
+    window.history.replaceState({}, '', '/');
   };
 
   const handleToggleGlobalScheduler = async () => {
@@ -305,6 +322,7 @@ export default function App() {
         onOpenAdvanced={() => setAdvancedMode(true)}
         onNavigateClaim={navigateClaim}
         onLogout={handleLogout}
+        onAccountDeleted={handleAccountDeleted}
       />
     );
   }
@@ -403,6 +421,16 @@ export default function App() {
           <button id="btn-logout" type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
             Sign Out
           </button>
+          {userAccount && (
+            <button
+              id="btn-sidebar-delete-account"
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => setShowDeleteAccount(true)}
+            >
+              Delete Account
+            </button>
+          )}
         </div>
       </aside>
 
@@ -557,6 +585,14 @@ export default function App() {
             </form>
           </div>
         </div>
+      )}
+
+      {showDeleteAccount && userAccount && (
+        <DeleteAccountModal
+          userEmail={userAccount.user.email}
+          onClose={() => setShowDeleteAccount(false)}
+          onDeleted={handleAccountDeleted}
+        />
       )}
     </div>
   );
