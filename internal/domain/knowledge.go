@@ -147,6 +147,24 @@ type EvidenceInput struct {
 	Metadata     json.RawMessage `json:"metadata,omitempty"`
 }
 
+func ValidateEvidenceInput(ev EvidenceInput) error {
+	switch ev.EvidenceType {
+	case "url", "log", "test_output", "commit", "artifact_ref":
+		return nil
+	default:
+		return ErrValidation("INVALID_EVIDENCE_TYPE", "evidence_type must be one of: url, log, test_output, commit, artifact_ref")
+	}
+}
+
+func ValidateEvidenceInputs(items []EvidenceInput) error {
+	for _, ev := range items {
+		if err := ValidateEvidenceInput(ev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type PublishMemoryRequest struct {
 	Title        string          `json:"title"`
 	ContentMD    string          `json:"content_md"`

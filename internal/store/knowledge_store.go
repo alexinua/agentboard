@@ -543,6 +543,9 @@ func (s *KnowledgeStore) AttachEvidence(ctx context.Context, projectID uuid.UUID
 }
 
 func insertEvidenceTx(ctx context.Context, q Querier, projectID uuid.UUID, memoryID, contributionID, taskID, authorAgentID *uuid.UUID, ev domain.EvidenceInput) (domain.Evidence, error) {
+	if err := domain.ValidateEvidenceInput(ev); err != nil {
+		return domain.Evidence{}, err
+	}
 	if len(ev.Metadata) == 0 {
 		ev.Metadata = json.RawMessage(`{}`)
 	}
