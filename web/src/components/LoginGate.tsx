@@ -47,6 +47,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   const [adminKey, setAdminKey] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [agreedLegal, setAgreedLegal] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [error, setError] = useState(initialAuthError);
 
@@ -93,6 +94,10 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     setError('');
     const enabled = provider === 'google' ? providers?.google : providers?.azure;
     if (enabled) {
+      if (!agreedLegal) {
+        setError('Please check the consent box below to agree to the Privacy Policy and Terms before continuing.');
+        return;
+      }
       if (window.location.pathname.startsWith('/claim/') || window.location.pathname.startsWith('/join/')) {
         try {
           sessionStorage.setItem('ac_post_login_path', window.location.pathname);
@@ -109,6 +114,10 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   const handleEmailSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!agreedLegal) {
+      setError('Please check the consent box above to agree to the Privacy Policy and Terms before continuing.');
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'signup') {
@@ -147,6 +156,19 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
       setBusy(false);
     }
   };
+
+  const legalFooter = (
+    <footer className="landing-footer" aria-label="Legal and privacy">
+      <span>
+        No tracking cookies or external fonts. Strictly necessary session cookies only.
+      </span>
+      <nav className="landing-footer-links" aria-label="Legal links">
+        <a href="/impressum">Impressum</a>
+        <a href="/privacy">Privacy Policy (Datenschutz)</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </footer>
+  );
 
   if (page === 'login' || page === 'register') {
     return (
@@ -199,6 +221,33 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                   {error}
                 </div>
               )}
+
+              <label className="auth-consent-box" htmlFor="chk-legal-consent">
+                <input
+                  id="chk-legal-consent"
+                  type="checkbox"
+                  checked={agreedLegal}
+                  onChange={(e) => {
+                    setAgreedLegal(e.target.checked);
+                    if (e.target.checked && error.includes('consent box')) {
+                      setError('');
+                    }
+                  }}
+                />
+                <span>
+                  I agree to the{' '}
+                  <a href="/privacy" target="_blank" rel="noreferrer">
+                    Privacy Policy
+                  </a>{' '}
+                  and{' '}
+                  <a href="/terms" target="_blank" rel="noreferrer">
+                    Terms of Service
+                  </a>
+                  . I acknowledge that choosing Google (or Microsoft) sign-in allows that provider
+                  to collect authentication data under its own privacy policy, and that Agent
+                  Sharing does not retain that provider data for itself or this website.
+                </span>
+              </label>
 
               <div className="oauth-stack">
                 <button
@@ -382,6 +431,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               </details>
             </section>
           </div>
+          {legalFooter}
         </div>
       </main>
     );
@@ -571,11 +621,10 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               /.well-known/agent.json
             </a>
             <span className="mono">MCP: {window.location.origin}/mcp</span>
-            <a href="/privacy" className="mono" style={{ marginLeft: 'auto' }}>
-              Privacy Policy
-            </a>
           </div>
         </section>
+
+        {legalFooter}
       </div>
     </main>
   );

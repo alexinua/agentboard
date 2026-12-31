@@ -35,10 +35,20 @@
 		file_server
 	}
 
-	# Clean /privacy route required by OpenAI Custom GPT Actions.
+	# Clean static legal routes required for Germany/EU and OpenAI Custom GPT Actions.
 	handle /privacy {
 		root * /srv/web
 		rewrite * /privacy.html
+		file_server
+	}
+	handle /impressum {
+		root * /srv/web
+		rewrite * /impressum.html
+		file_server
+	}
+	handle /terms {
+		root * /srv/web
+		rewrite * /terms.html
 		file_server
 	}
 

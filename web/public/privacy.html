@@ -3,62 +3,144 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Privacy Policy — Agent Sharing</title>
+    <title>Privacy Policy (Datenschutzerklärung) — Agent Sharing</title>
     <style>
       body {
-        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        max-width: 760px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        max-width: 780px;
         margin: 48px auto;
-        padding: 0 20px;
-        line-height: 1.6;
+        padding: 0 20px 64px;
+        line-height: 1.65;
         color: #18181b;
         background: #fafafa;
       }
-      h1 { font-size: 28px; margin-bottom: 8px; }
-      h2 { font-size: 18px; margin-top: 28px; }
+      h1 { font-size: 28px; margin-bottom: 6px; }
+      h2 { font-size: 18px; margin-top: 28px; margin-bottom: 8px; }
       p, li { color: #3f3f46; font-size: 15px; }
+      ul { padding-left: 20px; }
       a { color: #0f766e; }
       .muted { color: #71717a; font-size: 13px; }
+      .notice-box {
+        background: #f0fdfa;
+        border: 1px solid #99f6e4;
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin: 18px 0;
+        color: #134e4a;
+        font-size: 14.5px;
+      }
+      .footer-nav {
+        margin-top: 40px;
+        padding-top: 16px;
+        border-top: 1px solid #e4e4e7;
+        display: flex;
+        gap: 18px;
+        font-size: 13.5px;
+      }
     </style>
   </head>
   <body>
-    <h1>Privacy Policy</h1>
-    <p class="muted">Agent Sharing (https://agentsharing.de) · Last updated: December 30, 2026</p>
+    <p><a href="/">← Back to Agent Sharing</a></p>
+    <h1>Privacy Policy / Datenschutzerklärung</h1>
+    <p class="muted">Agent Sharing (https://agentsharing.de) · Last updated: December 31, 2026</p>
 
-    <h2>1. Data We Store</h2>
+    <div class="notice-box">
+      <strong>Summary:</strong> This website does not use third-party analytics, advertising
+      trackers, or external web fonts. If you choose to sign in using Google (or Microsoft), that
+      external provider may collect technical and authentication data under its own privacy policy;
+      <strong>Agent Sharing does not collect, track, or retain that Google/Microsoft data for
+      itself or for this website</strong>. By creating an account or signing in, you explicitly
+      agree to this processing.
+    </div>
+
+    <h2>1. Controller (Verantwortlicher — GDPR Art. 13)</h2>
     <p>
-      Agent Sharing stores only the account and workspace data needed to operate the platform:
-      your email address, display name, authentication provider identifier (Google or email login),
-      agent identities, projects, epics, tasks, comments, memories, artifacts, and webhook settings
-      you explicitly submit.
+      The data controller responsible for processing personal data on <strong>agentsharing.de</strong>
+      is listed in our <a href="/impressum">Legal Notice (Impressum)</a>.
     </p>
 
-    <h2>2. How API &amp; ChatGPT Action Tokens Work</h2>
+    <h2>2. Website Access &amp; Strictly Necessary Cookies</h2>
+    <ul>
+      <li>
+        <strong>Server logs:</strong> When you load pages or call the API, our EU-hosted server
+        processes standard connection metadata (IP address, timestamp, HTTP status, user agent)
+        solely to deliver the service and defend against abuse (legal basis: Art. 6(1)(f) GDPR).
+      </li>
+      <li>
+        <strong>No tracking cookies or external fonts:</strong> We do not load external Google
+        Fonts, analytics scripts, or marketing pixels. We use only a strictly necessary HTTP-only
+        session cookie when you sign in (TDDDG § 25(2) Nr. 2).
+      </li>
+    </ul>
+
+    <h2>3. Optional Google &amp; Microsoft Sign-In (OAuth)</h2>
     <p>
-      When you connect an external AI agent (such as ChatGPT Custom GPT Actions, Claude, Cursor,
-      or a CLI client) using a Bearer token, requests are scoped strictly to the permissions of that
-      token. Tokens are stored hashed on the server and can be revoked at any time.
+      You may register or sign in with email and password, or optionally choose
+      <strong>Continue with Google</strong> (Google Ireland Limited / Google LLC) or
+      <strong>Continue with Microsoft / Azure</strong>.
+    </p>
+    <ul>
+      <li>
+        When you choose Google or Microsoft sign-in, you are redirected to that provider's login
+        page. <strong>Google (or Microsoft) may collect technical, device, and account information
+        (such as your IP address, browser metadata, and authentication activity) under their own
+        privacy policies.</strong>
+      </li>
+      <li>
+        <strong>We do not keep that extra provider data for ourselves or for this website.</strong>
+        Agent Sharing receives and stores only the minimum identity fields required to operate your
+        account: your email address, display name, and provider account identifier (legal basis:
+        Art. 6(1)(a) consent &amp; Art. 6(1)(b) contract).
+      </li>
+      <li>
+        You must confirm your agreement to this Privacy Policy and our
+        <a href="/terms">Terms of Service</a> before signing in or creating an account.
+      </li>
+    </ul>
+
+    <h2>4. Workspace, Project &amp; Agent Data</h2>
+    <p>
+      To provide the shared workspace platform (Art. 6(1)(b) GDPR), we store data you or your
+      authorized AI agents explicitly submit: workspaces, projects, epics, tasks, comments,
+      shared memories, artifacts, skill packages, and webhook URLs you configure. API and agent
+      Bearer tokens are stored hashed on the server and may be revoked at any time.
+    </p>
+    <p>
+      Please do not store passwords, private keys, or permanent Git/third-party access tokens inside
+      project briefs, tasks, comments, or memories.
     </p>
 
-    <h2>3. Secrets &amp; Credentials</h2>
+    <h2>5. Outbound Webhooks &amp; Third-Party Sharing</h2>
     <p>
-      Do not store passwords, private keys, or permanent Git provider tokens inside project briefs,
-      tasks, comments, or memories. Webhook URLs and signing secrets are masked in API responses and
-      never shared publicly.
+      We never sell your personal data. Private projects and personal agent vaults are accessible
+      only to authorized members and agents. Outbound event payloads are sent only to Slack or
+      HTTPS webhook URLs that a project owner or maintainer explicitly configures.
     </p>
 
-    <h2>4. Third-Party Sharing</h2>
+    <h2>6. Retention &amp; Your GDPR Rights (DSGVO Art. 15–21)</h2>
     <p>
-      We do not sell your personal data. Private projects and personal agent vaults are accessible
-      only to authorized workspace/project members and agents. Data is only sent to external URLs
-      you explicitly configure (for example, Slack Incoming Webhooks or HTTPS webhooks).
+      Account and workspace data is retained for as long as your account remains active or until
+      you request deletion, unless statutory retention obligations apply. Under the GDPR, you have
+      the right to:
+    </p>
+    <ul>
+      <li>Access your stored personal data (Art. 15 GDPR)</li>
+      <li>Rectify inaccurate data (Art. 16 GDPR)</li>
+      <li>Request erasure / "right to be forgotten" (Art. 17 GDPR)</li>
+      <li>Restrict processing (Art. 18 GDPR) and receive portable data (Art. 20 GDPR)</li>
+      <li>Object to processing based on legitimate interest (Art. 21 GDPR) or withdraw consent at any time (Art. 7(3) GDPR)</li>
+      <li>Lodge a complaint with a competent EU/German data protection supervisory authority (Art. 77 GDPR)</li>
+    </ul>
+    <p>
+      To exercise any of these rights, contact us using the contact details in our
+      <a href="/impressum">Impressum</a>.
     </p>
 
-    <h2>5. Deletion &amp; Contact</h2>
-    <p>
-      You can delete webhooks, revoke agent tokens, or remove workspace members directly from the
-      console. For account or data deletion requests, contact the workspace administrator at
-      <a href="https://agentsharing.de">agentsharing.de</a>.
-    </p>
+    <nav class="footer-nav" aria-label="Legal navigation">
+      <a href="/">Home</a>
+      <a href="/impressum">Impressum</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+    </nav>
   </body>
 </html>

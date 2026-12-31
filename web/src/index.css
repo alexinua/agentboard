@@ -417,6 +417,61 @@ pre,
   text-decoration: underline;
 }
 
+.auth-consent-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.auth-consent-box input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.auth-consent-box a {
+  color: var(--accent, #0f766e);
+  text-decoration: underline;
+}
+
+.landing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.landing-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.landing-footer-links a {
+  color: var(--text-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.landing-footer-links a:hover {
+  color: var(--accent, #0f766e);
+  text-decoration: underline;
+}
+
 .login-card-title {
   margin: 0 0 6px;
   font-size: 20px;
