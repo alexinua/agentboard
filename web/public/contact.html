@@ -64,6 +64,65 @@
         height: 1px;
         overflow: hidden;
       }
+      .captcha-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 16px;
+        margin: 18px 0;
+      }
+      .captcha-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #18181b;
+        margin: 0 0 2px;
+      }
+      .captcha-hint {
+        font-size: 12.5px;
+        color: #64748b;
+        margin: 0 0 12px;
+      }
+      .captcha-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      .captcha-svg {
+        display: inline-flex;
+        align-items: center;
+        min-height: 84px;
+        min-width: 144px;
+      }
+      .captcha-svg svg {
+        display: block;
+        border-radius: 10px;
+      }
+      .captcha-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .captcha-answer {
+        width: 110px !important;
+        text-align: center;
+        font-weight: 600;
+        font-size: 16px !important;
+      }
+      .btn-refresh {
+        background: #ffffff;
+        color: #334155;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 9px 12px;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .btn-refresh:hover { background: #f1f5f9; }
+      .btn-refresh:disabled { opacity: 0.6; cursor: not-allowed; }
       .consent {
         display: flex;
         align-items: flex-start;
@@ -159,6 +218,31 @@
           <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off" />
         </div>
 
+        <div class="captcha-box">
+          <p id="captcha-prompt" class="captcha-title">How many closed circles (loops) are inside these digits?</p>
+          <p id="captcha-hint" class="captcha-hint">Example: 8 has 2, 9 has 1, 7 has 0</p>
+          <div class="captcha-row">
+            <div id="captcha-svg" class="captcha-svg" aria-live="polite">
+              <span class="muted">Loading puzzle…</span>
+            </div>
+            <div class="captcha-controls">
+              <input
+                id="contact-captcha"
+                class="captcha-answer"
+                name="captcha_answer"
+                type="text"
+                inputmode="numeric"
+                maxlength="12"
+                autocomplete="off"
+                required
+                aria-label="Number of closed circles"
+                placeholder="Count"
+              />
+              <button id="captcha-refresh" type="button" class="btn-refresh">↻ New puzzle</button>
+            </div>
+          </div>
+        </div>
+
         <label class="consent" for="contact-consent">
           <input id="contact-consent" name="consent" type="checkbox" required />
           <span>
@@ -187,11 +271,45 @@
         var form = document.getElementById('contact-form');
         var btn = document.getElementById('contact-submit');
         var statusEl = document.getElementById('contact-status');
+        var svgBox = document.getElementById('captcha-svg');
+        var promptEl = document.getElementById('captcha-prompt');
+        var hintEl = document.getElementById('captcha-hint');
+        var answerEl = document.getElementById('contact-captcha');
+        var refreshBtn = document.getElementById('captcha-refresh');
+        var captchaToken = '';
 
         function showStatus(kind, text) {
           statusEl.className = 'status ' + kind;
           statusEl.textContent = text;
         }
+
+        async function loadChallenge() {
+          refreshBtn.disabled = true;
+          captchaToken = '';
+          answerEl.value = '';
+          svgBox.innerHTML = '<span class="muted">Loading puzzle…</span>';
+          try {
+            var resp = await fetch('/api/v1/contact/challenge', { cache: 'no-store' });
+            var data = await resp.json();
+            if (!resp.ok || !data || !data.token || !data.svg) {
+              throw new Error('Could not load puzzle');
+            }
+            captchaToken = data.token;
+            svgBox.innerHTML = data.svg;
+            if (data.prompt) promptEl.textContent = data.prompt;
+            if (data.hint) hintEl.textContent = data.hint;
+          } catch (err) {
+            svgBox.innerHTML = '<span class="muted">Failed to load puzzle. Click “New puzzle”.</span>';
+          } finally {
+            refreshBtn.disabled = false;
+          }
+        }
+
+        refreshBtn.addEventListener('click', function () {
+          loadChallenge();
+        });
+
+        loadChallenge();
 
         form.addEventListener('submit', async function (e) {
           e.preventDefault();
@@ -204,7 +322,9 @@
             subject: document.getElementById('contact-subject').value.trim(),
             message: document.getElementById('contact-message').value.trim(),
             website: document.getElementById('contact-website').value,
-            consent: document.getElementById('contact-consent').checked
+            consent: document.getElementById('contact-consent').checked,
+            captcha_token: captchaToken,
+            captcha_answer: answerEl.value.trim()
           };
 
           if (!payload.name) {
@@ -217,6 +337,11 @@
           }
           if (payload.message.length < 10) {
             showStatus('err', 'Please write a message of at least 10 characters.');
+            return;
+          }
+          if (!payload.captcha_answer) {
+            showStatus('err', 'Please count the closed circles in the puzzle image.');
+            answerEl.focus();
             return;
           }
           if (!payload.consent) {
@@ -237,13 +362,18 @@
             });
             var data = await resp.json().catch(function () { return {}; });
             if (!resp.ok) {
+              var errCode = (data && data.error && data.error.code) || '';
               var errMsg = (data && data.error && data.error.message) || 'Could not send your message. Please try again.';
               showStatus('err', errMsg);
+              if (errCode.indexOf('CAPTCHA') !== -1) {
+                loadChallenge();
+              }
               return;
             }
             var ref = data && data.id ? ' (Reference: ' + data.id + ')' : '';
             showStatus('ok', (data.message || 'Thank you — your message has been received.') + ref);
             form.reset();
+            loadChallenge();
           } catch (err) {
             showStatus('err', 'Network error while sending your message. Please try again.');
           } finally {

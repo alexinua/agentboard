@@ -165,6 +165,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		var contactH *ContactHandler
 		if d.DB != nil {
 			contactH = NewContactHandler(d.Config, d.DB)
+			api.Get("/contact/challenge", contactH.Challenge)
 			api.Post("/contact", contactH.Submit)
 		}
 

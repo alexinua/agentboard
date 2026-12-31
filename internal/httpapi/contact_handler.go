@@ -24,25 +24,44 @@ type ContactHandler struct {
 	cfg     config.Config
 	store   *store.ContactStore
 	limiter *security.SlidingWindowLimiter
+	captcha *contactCaptcha
 	httpCli *http.Client
 }
 
 func NewContactHandler(cfg config.Config, db *store.DB) *ContactHandler {
+	capEngine := newContactCaptcha(cfg.AdminAPIKey)
+	if !cfg.RateLimitEnabled {
+		// Allow fast deterministic submissions in test suites where rate limiting is disabled.
+		capEngine.minDwell = 0
+	}
 	return &ContactHandler{
 		cfg:     cfg,
 		store:   store.NewContactStore(db),
 		limiter: security.NewSlidingWindowLimiter(time.Hour),
+		captcha: capEngine,
 		httpCli: &http.Client{Timeout: 5 * time.Second},
 	}
 }
 
+func (h *ContactHandler) Challenge(w http.ResponseWriter, r *http.Request) {
+	ch, err := h.captcha.Generate(time.Now().UTC())
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, ch)
+}
+
 type submitContactRequest struct {
-	Name    string `json:"name"`
-	Email   string `json:"email"`
-	Subject string `json:"subject"`
-	Message string `json:"message"`
-	Consent bool   `json:"consent"`
-	Website string `json:"website"` // Honeypot field: must remain empty for human visitors.
+	Name          string `json:"name"`
+	Email         string `json:"email"`
+	Subject       string `json:"subject"`
+	Message       string `json:"message"`
+	Consent       bool   `json:"consent"`
+	Website       string `json:"website"` // Honeypot field: must remain empty for human visitors.
+	CaptchaToken  string `json:"captcha_token"`
+	CaptchaAnswer string `json:"captcha_answer"`
 }
 
 func (h *ContactHandler) Submit(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +117,10 @@ func (h *ContactHandler) Submit(w http.ResponseWriter, r *http.Request) {
 	}
 	if !req.Consent {
 		writeError(w, r, domain.ErrValidation("CONSENT_REQUIRED", "please confirm that your message may be stored solely to reply to your inquiry"))
+		return
+	}
+	if err := h.captcha.Verify(req.CaptchaToken, req.CaptchaAnswer, time.Now().UTC()); err != nil {
+		writeError(w, r, err)
 		return
 	}
 
