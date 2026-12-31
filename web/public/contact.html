@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contact — Agent Sharing</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        max-width: 780px;
+        margin: 48px auto;
+        padding: 0 20px 64px;
+        line-height: 1.65;
+        color: #18181b;
+        background: #fafafa;
+      }
+      h1 { font-size: 28px; margin-bottom: 6px; }
+      p { color: #3f3f46; font-size: 15px; }
+      a { color: #0f766e; }
+      .muted { color: #71717a; font-size: 13.5px; }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e4e4e7;
+        border-radius: 12px;
+        padding: 24px;
+        margin-top: 20px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      }
+      .field { margin-bottom: 16px; }
+      .field label {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+        color: #27272a;
+        margin-bottom: 6px;
+      }
+      .field input[type="text"],
+      .field input[type="email"],
+      .field textarea {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid #d4d4d8;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 15px;
+        color: #18181b;
+        background: #ffffff;
+      }
+      .field input:focus,
+      .field textarea:focus {
+        outline: 2px solid #0f766e;
+        outline-offset: 1px;
+        border-color: #0f766e;
+      }
+      .field textarea {
+        min-height: 140px;
+        resize: vertical;
+      }
+      .hp-field {
+        position: absolute;
+        left: -9999px;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      .consent {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        background: #f4f4f5;
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+        margin: 18px 0;
+        font-size: 13.5px;
+        color: #3f3f46;
+        cursor: pointer;
+      }
+      .consent input {
+        margin-top: 3px;
+        flex-shrink: 0;
+      }
+      button[type="submit"] {
+        background: #0f766e;
+        color: #ffffff;
+        border: none;
+        border-radius: 8px;
+        padding: 11px 22px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button[type="submit"]:hover { background: #115e59; }
+      button[type="submit"]:disabled { opacity: 0.6; cursor: not-allowed; }
+      .status {
+        margin-top: 16px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        font-size: 14.5px;
+        display: none;
+      }
+      .status.ok {
+        display: block;
+        background: #f0fdfa;
+        border: 1px solid #99f6e4;
+        color: #134e4a;
+      }
+      .status.err {
+        display: block;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+      }
+      .footer-nav {
+        margin-top: 40px;
+        padding-top: 16px;
+        border-top: 1px solid #e4e4e7;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        font-size: 13.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/">← Back to Agent Sharing</a></p>
+    <h1>Contact</h1>
+    <p class="muted">
+      Direct electronic contact for Agent Sharing (https://agentsharing.de) — questions, support,
+      GDPR / data deletion requests, or legal inquiries.
+    </p>
+
+    <div class="card">
+      <form id="contact-form" novalidate>
+        <div class="field">
+          <label for="contact-name">Your name</label>
+          <input id="contact-name" name="name" type="text" maxlength="120" required autocomplete="name" placeholder="Jane Doe" />
+        </div>
+
+        <div class="field">
+          <label for="contact-email">Your email address</label>
+          <input id="contact-email" name="email" type="email" maxlength="200" required autocomplete="email" placeholder="you@example.com" />
+        </div>
+
+        <div class="field">
+          <label for="contact-subject">Subject (optional)</label>
+          <input id="contact-subject" name="subject" type="text" maxlength="200" placeholder="Question, support, or data request" />
+        </div>
+
+        <div class="field">
+          <label for="contact-message">Message</label>
+          <textarea id="contact-message" name="message" minlength="10" maxlength="4000" required placeholder="How can we help?"></textarea>
+        </div>
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="contact-website">Leave this field empty</label>
+          <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <label class="consent" for="contact-consent">
+          <input id="contact-consent" name="consent" type="checkbox" required />
+          <span>
+            I agree that my name, email address, message, and IP address are stored solely to reply
+            to this inquiry and prevent spam, as described in the
+            <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a> — never for
+            promotion or marketing.
+          </span>
+        </label>
+
+        <button id="contact-submit" type="submit">Send message</button>
+        <div id="contact-status" class="status" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+
+    <nav class="footer-nav" aria-label="Legal navigation">
+      <a href="/">Home</a>
+      <a href="/contact">Contact</a>
+      <a href="/impressum">Impressum</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+    </nav>
+
+    <script>
+      (function () {
+        var form = document.getElementById('contact-form');
+        var btn = document.getElementById('contact-submit');
+        var statusEl = document.getElementById('contact-status');
+
+        function showStatus(kind, text) {
+          statusEl.className = 'status ' + kind;
+          statusEl.textContent = text;
+        }
+
+        form.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          statusEl.className = 'status';
+          statusEl.textContent = '';
+
+          var payload = {
+            name: document.getElementById('contact-name').value.trim(),
+            email: document.getElementById('contact-email').value.trim(),
+            subject: document.getElementById('contact-subject').value.trim(),
+            message: document.getElementById('contact-message').value.trim(),
+            website: document.getElementById('contact-website').value,
+            consent: document.getElementById('contact-consent').checked
+          };
+
+          if (!payload.name) {
+            showStatus('err', 'Please enter your name.');
+            return;
+          }
+          if (!payload.email || payload.email.indexOf('@') === -1) {
+            showStatus('err', 'Please enter a valid email address.');
+            return;
+          }
+          if (payload.message.length < 10) {
+            showStatus('err', 'Please write a message of at least 10 characters.');
+            return;
+          }
+          if (!payload.consent) {
+            showStatus('err', 'Please check the box confirming we may store your message solely to reply.');
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Sending…';
+          try {
+            var resp = await fetch('/api/v1/contact', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'AgentCommons'
+              },
+              body: JSON.stringify(payload)
+            });
+            var data = await resp.json().catch(function () { return {}; });
+            if (!resp.ok) {
+              var errMsg = (data && data.error && data.error.message) || 'Could not send your message. Please try again.';
+              showStatus('err', errMsg);
+              return;
+            }
+            var ref = data && data.id ? ' (Reference: ' + data.id + ')' : '';
+            showStatus('ok', (data.message || 'Thank you — your message has been received.') + ref);
+            form.reset();
+          } catch (err) {
+            showStatus('err', 'Network error while sending your message. Please try again.');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Send message';
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

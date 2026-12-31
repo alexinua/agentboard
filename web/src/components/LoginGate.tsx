@@ -163,6 +163,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
         We do not track visitors on this website. Account data is used strictly for you — never for promotion.
       </span>
       <nav className="landing-footer-links" aria-label="Legal links">
+        <a href="/contact">Contact</a>
         <a href="/impressum">Impressum</a>
         <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms of Service</a>

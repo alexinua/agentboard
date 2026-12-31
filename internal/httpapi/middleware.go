@@ -233,7 +233,7 @@ func RateLimitMiddleware(cfg config.Config, limiter *security.SlidingWindowLimit
 func classifyRateBucket(method, path string, cfg config.Config) (string, int) {
 	if method == http.MethodPost {
 		switch {
-		case path == "/api/v1/agents" || path == "/api/v1/agents/join" || path == "/api/v1/agents/claim-workspace" || path == "/api/v1/auth/register" || path == "/api/v1/auth/login",
+		case path == "/api/v1/agents" || path == "/api/v1/agents/join" || path == "/api/v1/agents/claim-workspace" || path == "/api/v1/auth/register" || path == "/api/v1/auth/login" || path == "/api/v1/contact",
 			path == "/api/v1/agents/self-register" || path == "/api/v1/agents/self-register/challenge",
 			path == "/api/v1/agents/me/claim-link" || strings.HasPrefix(path, "/api/v1/agent-claims/"):
 			return "register", cfg.RateLimitRegisterRPM

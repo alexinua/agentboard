@@ -162,8 +162,20 @@ func NewRouter(d ServerDeps) http.Handler {
 			api.Get("/billing/plans", billPubH.ListPlans)
 		}
 
+		var contactH *ContactHandler
+		if d.DB != nil {
+			contactH = NewContactHandler(d.Config, d.DB)
+			api.Post("/contact", contactH.Submit)
+		}
+
 		api.Group(func(auth chi.Router) {
 			auth.Use(RequireAuthMiddleware)
+
+			if contactH != nil {
+				auth.Get("/admin/contact-messages", contactH.AdminList)
+				auth.Patch("/admin/contact-messages/{id}", contactH.AdminUpdateStatus)
+				auth.Delete("/admin/contact-messages/{id}", contactH.AdminDelete)
+			}
 
 			if userAuthH != nil {
 				auth.Get("/auth/me", userAuthH.Me)

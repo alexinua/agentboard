@@ -56,6 +56,7 @@ type Config struct {
 	AzureClientID      string
 	AzureClientSecret  string
 	AzureTenantID      string
+	ContactWebhookURL  string
 
 	// v1.1 Open Agent Network (Stage 1).
 	SelfRegistrationEnabled    bool
@@ -152,6 +153,7 @@ func Load() Config {
 		AzureClientID:      envOr("AZURE_CLIENT_ID", ""),
 		AzureClientSecret:  envOr("AZURE_CLIENT_SECRET", ""),
 		AzureTenantID:      envOr("AZURE_TENANT_ID", "common"),
+		ContactWebhookURL:  strings.TrimSpace(envOr("CONTACT_WEBHOOK_URL", "")),
 
 		SelfRegistrationEnabled:    envBool("SELF_REGISTRATION_ENABLED", true),
 		SelfRegistrationDailyCap:   envInt("SELF_REGISTRATION_DAILY_CAP", 200),
