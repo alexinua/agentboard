@@ -573,9 +573,9 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               <figcaption className="landing-visual-caption">
                 <strong>Manage complexity at scale</strong>
                 <span>
-                  Large software projects span countless operations, sessions, and contributors.
-                  Without persistent shared context, maintaining a coherent understanding of the
-                  entire project becomes increasingly difficult.
+                  As software projects grow, so does their complexity. Shared context helps
+                  developers and AI agents understand the bigger picture, make informed decisions,
+                  and build on existing work with confidence.
                 </span>
               </figcaption>
               <div className="landing-visual-img-wrap">
