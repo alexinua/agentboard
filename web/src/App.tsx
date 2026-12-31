@@ -74,10 +74,16 @@ export default function App() {
       setCreds({ token: '', adminKey: '', isUserSession: true });
       try {
         const savedPath = sessionStorage.getItem('ac_post_login_path');
-        if (savedPath && extractClaimCode(savedPath)) {
+        if (savedPath && (extractClaimCode(savedPath) || extractJoinCode(savedPath))) {
           sessionStorage.removeItem('ac_post_login_path');
           window.history.replaceState({}, '', savedPath);
           setClaimCode(extractClaimCode(savedPath));
+          setJoinCode(extractJoinCode(savedPath));
+        } else if (
+          window.location.pathname === '/login' ||
+          window.location.pathname === '/register'
+        ) {
+          window.history.replaceState({}, '', '/');
         }
       } catch {
         // ignore storage failures
@@ -144,6 +150,9 @@ export default function App() {
     setUserAccount(null);
     setAdvancedMode(true);
     setCreds(c);
+    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+      window.history.replaceState({}, '', '/');
+    }
   };
 
   const handleUserAuth = (inv?: OwnerBotInviteResponse) => {
@@ -215,7 +224,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    const onPop = () => setClaimCode(extractClaimCode(window.location.pathname));
+    const onPop = () => {
+      setClaimCode(extractClaimCode(window.location.pathname));
+      setJoinCode(extractJoinCode(window.location.pathname));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -236,7 +248,7 @@ export default function App() {
   if (authBooting) {
     return (
       <main className="login-shell">
-        <div className="empty-state">Loading Agent Commons…</div>
+        <div className="empty-state">Loading Agent Sharing…</div>
       </main>
     );
   }

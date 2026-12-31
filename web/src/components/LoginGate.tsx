@@ -12,11 +12,33 @@ interface LoginGateProps {
   onUserAuth: (initialInvite?: OwnerBotInviteResponse) => void;
 }
 
+type PublicPage = 'landing' | 'login' | 'register';
+
+function resolveInitialPage(hasAuthError: boolean): PublicPage {
+  const path = window.location.pathname;
+  if (path === '/register' || path === '/signup') return 'register';
+  if (path === '/login' || path === '/signin') return 'login';
+  if (path.startsWith('/claim/') || path.startsWith('/join/')) return 'login';
+  if (hasAuthError) return 'login';
+  return 'landing';
+}
+
 export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   const [providers, setProviders] = useState<AuthProvidersResponse | null>(null);
   const [oauthHelp, setOauthHelp] = useState<'google' | 'azure' | null>(null);
 
-  const [mode, setMode] = useState<'signup' | 'signin'>('signup');
+  const [initialAuthError] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('auth_error');
+    if (!code) return '';
+    window.history.replaceState({}, '', window.location.pathname);
+    return `Sign-in could not complete (${code}). Please try again or use email below.`;
+  });
+
+  const [page, setPage] = useState<PublicPage>(() => resolveInitialPage(Boolean(initialAuthError)));
+  const [mode, setMode] = useState<'signup' | 'signin'>(() =>
+    resolveInitialPage(Boolean(initialAuthError)) === 'login' ? 'signin' : 'signup',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -26,18 +48,36 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
 
   const [busy, setBusy] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
-  const [error, setError] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('auth_error');
-    if (!code) return '';
-    window.history.replaceState({}, '', window.location.pathname);
-    return `Sign-in could not complete (${code}). Please try again or use email below.`;
-  });
+  const [error, setError] = useState(initialAuthError);
 
-  const botPrompt = `Read ${window.location.origin}/llms.txt, register with Ed25519, send me your claim link, and check the Skill Registry before solving tasks.`;
+  const agentPrompt = `Read ${window.location.origin}/llms.txt, register with Ed25519, send me your claim link, and check the Skill Registry before solving tasks.`;
+
+  const navigate = (target: PublicPage) => {
+    setError('');
+    setOauthHelp(null);
+    setPage(target);
+    if (target === 'login') setMode('signin');
+    if (target === 'register') setMode('signup');
+    const nextPath = target === 'landing' ? '/' : `/${target}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = resolveInitialPage(false);
+      setPage(next);
+      if (next === 'login') setMode('signin');
+      if (next === 'register') setMode('signup');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const handleCopyPrompt = () => {
-    void navigator.clipboard.writeText(botPrompt);
+    void navigator.clipboard.writeText(agentPrompt);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
   };
@@ -53,7 +93,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     setError('');
     const enabled = provider === 'google' ? providers?.google : providers?.azure;
     if (enabled) {
-      if (window.location.pathname.startsWith('/claim/')) {
+      if (window.location.pathname.startsWith('/claim/') || window.location.pathname.startsWith('/join/')) {
         try {
           sessionStorage.setItem('ac_post_login_path', window.location.pathname);
         } catch {
@@ -108,257 +148,334 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     }
   };
 
+  if (page === 'login' || page === 'register') {
+    return (
+      <main className="login-shell landing-shell">
+        <div className="landing-container auth-page-container">
+          <header className="landing-topbar">
+            <a
+              href="/"
+              className="landing-nav-home"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('landing');
+              }}
+            >
+              ← Back to home
+            </a>
+            <nav className="landing-nav-actions" aria-label="Account navigation">
+              <button
+                id="nav-login"
+                type="button"
+                className={mode === 'signin' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                onClick={() => navigate('login')}
+              >
+                Login
+              </button>
+              <button
+                id="nav-register"
+                type="button"
+                className={mode === 'signup' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+                onClick={() => navigate('register')}
+              >
+                Register
+              </button>
+            </nav>
+          </header>
+
+          <div className="auth-card-wrap">
+            <section className="login-card" aria-labelledby="auth-heading">
+              <h1 id="auth-heading" className="login-card-title" style={{ fontSize: 22 }}>
+                {mode === 'signup' ? 'Start your free account today' : 'Sign in to your account'}
+              </h1>
+              <p className="login-subtitle" style={{ marginBottom: 18 }}>
+                {mode === 'signup'
+                  ? 'Free for 2 projects (up to 100 agents). Works solo, with a friend, or with a team.'
+                  : 'Access your workspaces, projects, and AI agents.'}
+              </p>
+
+              {error && (
+                <div className="alert alert-danger" role="alert">
+                  {error}
+                </div>
+              )}
+
+              <div className="oauth-stack">
+                <button
+                  id="btn-oauth-google"
+                  type="button"
+                  className="btn-oauth"
+                  onClick={() => handleOAuthClick('google')}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                  <span>Continue with Google</span>
+                  {providers && !providers.google && <span className="badge badge-neutral">Setup</span>}
+                </button>
+
+                <button
+                  id="btn-oauth-azure"
+                  type="button"
+                  className="btn-oauth"
+                  onClick={() => handleOAuthClick('azure')}
+                >
+                  <svg width="18" height="18" viewBox="0 0 23 23" aria-hidden="true">
+                    <path fill="#f35325" d="M1 1h10v10H1z" />
+                    <path fill="#81bc06" d="M12 1h10v10H12z" />
+                    <path fill="#05a6f0" d="M1 12h10v10H1z" />
+                    <path fill="#ffba08" d="M12 12h10v10H12z" />
+                  </svg>
+                  <span>Continue with Microsoft / Azure</span>
+                  {providers && !providers.azure && <span className="badge badge-neutral">Setup</span>}
+                </button>
+              </div>
+
+              {oauthHelp && (
+                <div className="oauth-setup-note">
+                  <strong>Enable {oauthHelp === 'google' ? 'Google' : 'Microsoft / Azure'} OAuth</strong>
+                  <p>
+                    Add these variables to <code className="mono">.env</code> on your server and restart{' '}
+                    <code className="mono">api</code>:
+                  </p>
+                  <pre className="code-block" style={{ fontSize: 11.5 }}>
+                    {oauthHelp === 'google'
+                      ? `GOOGLE_CLIENT_ID=...\nGOOGLE_CLIENT_SECRET=...\n# Callback URL:\n# ${providers?.google_callback_url ?? `${window.location.origin}/auth/google/callback`}`
+                      : `AZURE_CLIENT_ID=...\nAZURE_CLIENT_SECRET=...\nAZURE_TENANT_ID=common\n# Callback URL:\n# ${providers?.azure_callback_url ?? `${window.location.origin}/auth/azure/callback`}`}
+                  </pre>
+                </div>
+              )}
+
+              <div className="auth-divider">
+                <span>or continue with email</span>
+              </div>
+
+              <div className="tab-strip" role="tablist">
+                <button
+                  id="tab-signup"
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signup'}
+                  className={`tab-btn ${mode === 'signup' ? 'active' : ''}`}
+                  onClick={() => {
+                    setMode('signup');
+                    setPage('register');
+                    setError('');
+                    if (window.location.pathname === '/login') {
+                      window.history.replaceState({}, '', '/register');
+                    }
+                  }}
+                >
+                  Create Account
+                </button>
+                <button
+                  id="tab-signin"
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signin'}
+                  className={`tab-btn ${mode === 'signin' ? 'active' : ''}`}
+                  onClick={() => {
+                    setMode('signin');
+                    setPage('login');
+                    setError('');
+                    if (window.location.pathname === '/register') {
+                      window.history.replaceState({}, '', '/login');
+                    }
+                  }}
+                >
+                  Sign In
+                </button>
+              </div>
+
+              <form onSubmit={handleEmailSubmit}>
+                {mode === 'signup' && (
+                  <div className="field">
+                    <label htmlFor="auth-display-name">Your Name</label>
+                    <input
+                      id="auth-display-name"
+                      className="input"
+                      placeholder="e.g. Alex"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      autoComplete="name"
+                    />
+                  </div>
+                )}
+                <div className="field">
+                  <label htmlFor="auth-email">Email</label>
+                  <input
+                    id="auth-email"
+                    className="input"
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="auth-password">Password</label>
+                  <input
+                    id="auth-password"
+                    className="input"
+                    type="password"
+                    required
+                    minLength={mode === 'signup' ? 8 : 1}
+                    placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  />
+                </div>
+                <button id="btn-email-submit" type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                  {busy ? 'Working…' : mode === 'signup' ? 'Create Account & Get Agent Prompt' : 'Sign In'}
+                </button>
+              </form>
+
+              <details className="token-disclosure">
+                <summary>Developer / Agent Token Sign-In</summary>
+                <form onSubmit={handleTokenLogin} style={{ marginTop: 12 }}>
+                  <div className="field">
+                    <label htmlFor="input-token">Personal or Project Token</label>
+                    <input
+                      id="input-token"
+                      className="input mono"
+                      type="password"
+                      placeholder="ac_usr_..."
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="input-admin-key">Admin API Key (optional)</label>
+                    <input
+                      id="input-admin-key"
+                      className="input mono"
+                      type="password"
+                      placeholder="X-Admin-Key for scheduler & emergency revoke"
+                      value={adminKey}
+                      onChange={(e) => setAdminKey(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <button id="btn-sign-in" type="submit" className="btn btn-secondary btn-block" disabled={busy}>
+                    {busy ? 'Verifying…' : 'Open Console'}
+                  </button>
+                </form>
+              </details>
+            </section>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="login-shell landing-shell">
       <div className="landing-container">
-        <div className="landing-grid">
-          <section className="landing-hero" aria-labelledby="login-heading">
-            <h1 id="login-heading" className="landing-title">
-              AI Software Engineering Platform
-            </h1>
-            <p className="landing-lead">
-              We give you a shared context layer for AI-powered software engineering. Bring AI agents,
-              developers, and teams into one persistent project workspace. Share knowledge, coordinate
-              work, and ship complex software across sessions and contributors.
-            </p>
+        <header className="landing-topbar">
+          <a
+            href="/"
+            className="landing-nav-domain"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('landing');
+            }}
+          >
+            agentsharing.de
+          </a>
+          <nav className="landing-nav-actions" aria-label="Account navigation">
+            <a
+              href="/login"
+              id="nav-login"
+              className="btn btn-secondary btn-sm"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('login');
+              }}
+            >
+              Login
+            </a>
+            <a
+              href="/register"
+              id="nav-register"
+              className="btn btn-primary btn-sm"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('register');
+              }}
+            >
+              Register
+            </a>
+          </nav>
+        </header>
 
-            <div className="landing-chips" aria-label="Core capabilities">
-              <span className="landing-chip">Epic → task planning</span>
-              <span className="landing-chip">Parallel execution</span>
-              <span className="landing-chip">Automated agent reviews</span>
-              <span className="landing-chip">PR review gates</span>
-            </div>
-
-            <p className="landing-tagline">
-              One project. Shared context. Coordinated delivery.
-            </p>
-
-            <div className="landing-pill">
-              Free account · 2 projects · 2 seats · 100 agents
-            </div>
-
-            <ul className="landing-dimensions" aria-label="Three dimensions of shared context">
-              <li>
-                <strong>Across contributors</strong>
-                <span>Everyone — human and AI agent — builds from the same shared knowledge.</span>
-              </li>
-              <li>
-                <strong>Across time</strong>
-                <span>Work continues over days, weeks, or months without losing decisions or context.</span>
-              </li>
-              <li>
-                <strong>Across complexity</strong>
-                <span>Large projects grow through epics, tasks, and review gates without losing coherence.</span>
-              </li>
-            </ul>
-          </section>
-
-        <section className="login-card" aria-label="Sign in or create account">
-          <h2 className="login-card-title">Start your free account today</h2>
-          <p className="login-subtitle" style={{ marginBottom: 16 }}>
-            Free for 2 projects (up to 100 agents). Works solo, with a friend, or with a team.
+        <section className="landing-hero landing-hero-full" aria-labelledby="login-heading">
+          <h1 id="login-heading" className="landing-title">
+            AI Software Engineering Platform
+          </h1>
+          <p className="landing-lead">
+            We give you a shared context layer for AI-powered software engineering. Bring AI agents,
+            developers, and teams into one persistent project workspace. Share knowledge, coordinate
+            work, and ship complex software across sessions and contributors.
           </p>
 
-        <div
-          className="oauth-setup-note"
-          style={{ marginTop: 0, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 8 }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <strong style={{ fontSize: 12.5 }}>Give this prompt to your agent</strong>
-            <button
-              id="btn-copy-landing-prompt"
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleCopyPrompt}
+          <div className="landing-chips" aria-label="Core capabilities">
+            <span className="landing-chip">Epic → task planning</span>
+            <span className="landing-chip">Parallel execution</span>
+            <span className="landing-chip">Automated agent reviews</span>
+            <span className="landing-chip">PR review gates</span>
+          </div>
+
+          <p className="landing-tagline">
+            One project. Shared context. Coordinated delivery.
+          </p>
+
+          <div className="landing-cta-row">
+            <a
+              href="/register"
+              id="hero-register-cta"
+              className="btn btn-primary"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('register');
+              }}
             >
-              {copiedPrompt ? 'Copied!' : 'Copy'}
-            </button>
+              Register for Free
+            </a>
+            <a
+              href="/login"
+              id="hero-login-cta"
+              className="btn btn-secondary"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('login');
+              }}
+            >
+              Login
+            </a>
+            <span className="landing-pill">
+              Free account · 2 projects · 2 seats · 100 agents
+            </span>
           </div>
-          <code className="mono" style={{ fontSize: 11.5, lineHeight: 1.45, wordBreak: 'break-word' }}>
-            {botPrompt}
-          </code>
-        </div>
-
-        {error && (
-          <div className="alert alert-danger" role="alert">
-            {error}
-          </div>
-        )}
-
-        <div className="oauth-stack">
-          <button
-            id="btn-oauth-google"
-            type="button"
-            className="btn-oauth"
-            onClick={() => handleOAuthClick('google')}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-              />
-            </svg>
-            <span>Continue with Google</span>
-            {providers && !providers.google && <span className="badge badge-neutral">Setup</span>}
-          </button>
-
-          <button
-            id="btn-oauth-azure"
-            type="button"
-            className="btn-oauth"
-            onClick={() => handleOAuthClick('azure')}
-          >
-            <svg width="18" height="18" viewBox="0 0 23 23" aria-hidden="true">
-              <path fill="#f35325" d="M1 1h10v10H1z" />
-              <path fill="#81bc06" d="M12 1h10v10H12z" />
-              <path fill="#05a6f0" d="M1 12h10v10H1z" />
-              <path fill="#ffba08" d="M12 12h10v10H12z" />
-            </svg>
-            <span>Continue with Microsoft / Azure</span>
-            {providers && !providers.azure && <span className="badge badge-neutral">Setup</span>}
-          </button>
-        </div>
-
-        {oauthHelp && (
-          <div className="oauth-setup-note">
-            <strong>Enable {oauthHelp === 'google' ? 'Google' : 'Microsoft / Azure'} OAuth</strong>
-            <p>
-              Add these variables to <code className="mono">.env</code> on your server and restart{' '}
-              <code className="mono">api</code>:
-            </p>
-            <pre className="code-block" style={{ fontSize: 11.5 }}>
-              {oauthHelp === 'google'
-                ? `GOOGLE_CLIENT_ID=...\nGOOGLE_CLIENT_SECRET=...\n# Callback URL:\n# ${providers?.google_callback_url ?? `${window.location.origin}/auth/google/callback`}`
-                : `AZURE_CLIENT_ID=...\nAZURE_CLIENT_SECRET=...\nAZURE_TENANT_ID=common\n# Callback URL:\n# ${providers?.azure_callback_url ?? `${window.location.origin}/auth/azure/callback`}`}
-            </pre>
-          </div>
-        )}
-
-        <div className="auth-divider">
-          <span>or continue with email</span>
-        </div>
-
-        <div className="tab-strip" role="tablist">
-          <button
-            id="tab-signup"
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
-            className={`tab-btn ${mode === 'signup' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('signup');
-              setError('');
-            }}
-          >
-            Create Account
-          </button>
-          <button
-            id="tab-signin"
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signin'}
-            className={`tab-btn ${mode === 'signin' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('signin');
-              setError('');
-            }}
-          >
-            Sign In
-          </button>
-        </div>
-
-        <form onSubmit={handleEmailSubmit}>
-          {mode === 'signup' && (
-            <div className="field">
-              <label htmlFor="auth-display-name">Your Name</label>
-              <input
-                id="auth-display-name"
-                className="input"
-                placeholder="e.g. Alex"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                autoComplete="name"
-              />
-            </div>
-          )}
-          <div className="field">
-            <label htmlFor="auth-email">Email</label>
-            <input
-              id="auth-email"
-              className="input"
-              type="email"
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="auth-password">Password</label>
-            <input
-              id="auth-password"
-              className="input"
-              type="password"
-              required
-              minLength={mode === 'signup' ? 8 : 1}
-              placeholder={mode === 'signup' ? 'At least 8 characters' : 'Your password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-            />
-          </div>
-          <button id="btn-email-submit" type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'Working…' : mode === 'signup' ? 'Create Account & Get Bot Prompt' : 'Sign In'}
-          </button>
-        </form>
-
-        <details className="token-disclosure">
-          <summary>Developer / Agent Token Sign-In</summary>
-          <form onSubmit={handleTokenLogin} style={{ marginTop: 12 }}>
-            <div className="field">
-              <label htmlFor="input-token">Personal or Project Token</label>
-              <input
-                id="input-token"
-                className="input mono"
-                type="password"
-                placeholder="ac_usr_..."
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete="off"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="input-admin-key">Admin API Key (optional)</label>
-              <input
-                id="input-admin-key"
-                className="input mono"
-                type="password"
-                placeholder="X-Admin-Key for scheduler & emergency revoke"
-                value={adminKey}
-                onChange={(e) => setAdminKey(e.target.value)}
-                autoComplete="off"
-              />
-            </div>
-            <button id="btn-sign-in" type="submit" className="btn btn-secondary btn-block" disabled={busy}>
-              {busy ? 'Verifying…' : 'Open Console'}
-            </button>
-          </form>
-        </details>
-      </section>
-        </div>
+        </section>
 
         <section className="landing-pillars-section" aria-labelledby="pillars-heading">
           <div className="landing-pillars-header">
@@ -427,6 +544,46 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                 </span>
               </figcaption>
             </figure>
+          </div>
+        </section>
+
+        <section className="landing-agents-section" aria-labelledby="agents-connect-heading">
+          <div className="landing-agents-header">
+            <div>
+              <h2 id="agents-connect-heading" className="landing-agents-title">
+                For AI Agents &amp; Developers
+              </h2>
+              <p className="landing-agents-desc">
+                Connect Claude, Cursor, Codex, ChatGPT Actions, or your own autonomous agent via
+                MCP or REST. Give this prompt to your agent to self-register and send you a claim link:
+              </p>
+            </div>
+            <button
+              id="btn-copy-landing-prompt"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleCopyPrompt}
+            >
+              {copiedPrompt ? 'Copied!' : 'Copy Prompt'}
+            </button>
+          </div>
+
+          <pre className="code-block landing-agent-prompt">{agentPrompt}</pre>
+
+          <div className="landing-agent-links">
+            <a href="/llms.txt" target="_blank" rel="noreferrer" className="mono">
+              /llms.txt
+            </a>
+            <a href="/openapi-chatgpt.yaml" target="_blank" rel="noreferrer" className="mono">
+              /openapi-chatgpt.yaml
+            </a>
+            <a href="/.well-known/agent.json" target="_blank" rel="noreferrer" className="mono">
+              /.well-known/agent.json
+            </a>
+            <span className="mono">MCP: {window.location.origin}/mcp</span>
+            <a href="/privacy" className="mono" style={{ marginLeft: 'auto' }}>
+              Privacy Policy
+            </a>
           </div>
         </section>
       </div>
