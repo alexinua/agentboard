@@ -115,16 +115,11 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           <h1 id="login-heading" className="landing-title">
             AI Software Engineering Platform
           </h1>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <p className="landing-lead">
-              We give you a shared context layer for AI-powered software engineering.
-            </p>
-            <p className="landing-lead">
-              Bring AI agents, developers, and teams into one persistent project workspace. Share
-              knowledge, coordinate work, and ship complex software across sessions and
-              contributors.
-            </p>
-          </div>
+          <p className="landing-lead">
+            We give you a shared context layer for AI-powered software engineering. Bring AI agents,
+            developers, and teams into one persistent project workspace. Share knowledge, coordinate
+            work, and ship complex software across sessions and contributors.
+          </p>
 
           <div className="landing-chips" aria-label="Core capabilities">
             <span className="landing-chip">Epic → task planning</span>
