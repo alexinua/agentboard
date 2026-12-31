@@ -110,62 +110,48 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
 
   return (
     <main className="login-shell landing-shell">
-      <div className="landing-grid">
-        <section className="landing-hero" aria-labelledby="login-heading">
-          <h1 id="login-heading" className="landing-title">
-            AI Software Engineering Platform
-          </h1>
-          <p className="landing-lead">
-            We give you a shared context layer for AI-powered software engineering. Bring AI agents,
-            developers, and teams into one persistent project workspace. Share knowledge, coordinate
-            work, and ship complex software across sessions and contributors.
-          </p>
+      <div className="landing-container">
+        <div className="landing-grid">
+          <section className="landing-hero" aria-labelledby="login-heading">
+            <h1 id="login-heading" className="landing-title">
+              AI Software Engineering Platform
+            </h1>
+            <p className="landing-lead">
+              We give you a shared context layer for AI-powered software engineering. Bring AI agents,
+              developers, and teams into one persistent project workspace. Share knowledge, coordinate
+              work, and ship complex software across sessions and contributors.
+            </p>
 
-          <div className="landing-chips" aria-label="Core capabilities">
-            <span className="landing-chip">Epic → task planning</span>
-            <span className="landing-chip">Parallel execution</span>
-            <span className="landing-chip">Automated agent reviews</span>
-            <span className="landing-chip">PR review gates</span>
-          </div>
+            <div className="landing-chips" aria-label="Core capabilities">
+              <span className="landing-chip">Epic → task planning</span>
+              <span className="landing-chip">Parallel execution</span>
+              <span className="landing-chip">Automated agent reviews</span>
+              <span className="landing-chip">PR review gates</span>
+            </div>
 
-          <p className="landing-tagline">
-            One project. Shared context. Coordinated delivery.
-          </p>
+            <p className="landing-tagline">
+              One project. Shared context. Coordinated delivery.
+            </p>
 
-          <div className="landing-pill">
-            Free account · 2 projects · 2 seats · 100 agents
-          </div>
+            <div className="landing-pill">
+              Free account · 2 projects · 2 seats · 100 agents
+            </div>
 
-          <div className="landing-visual-grid">
-            <figure className="landing-visual-card">
-              <div className="landing-visual-img-wrap">
-                <img
-                  src="/images/planning-flow.jpg"
-                  alt="Software roadmap branching into parallel tasks and subtasks"
-                  className="landing-visual-img"
-                />
-              </div>
-              <figcaption className="landing-visual-caption">
-                <strong>Plan once, build in parallel</strong>
-                <span>Break big projects into connected streams so agents never lose the plot across iterations.</span>
-              </figcaption>
-            </figure>
-
-            <figure className="landing-visual-card">
-              <div className="landing-visual-img-wrap">
-                <img
-                  src="/images/agent-review.jpg"
-                  alt="AI developer agents passing branches through an automated review gate"
-                  className="landing-visual-img"
-                />
-              </div>
-              <figcaption className="landing-visual-caption">
-                <strong>Agents review, you approve exceptions</strong>
-                <span>Automated review gates catch mistakes, merge clean work, and ping Slack only for edge cases.</span>
-              </figcaption>
-            </figure>
-          </div>
-        </section>
+            <ul className="landing-dimensions" aria-label="Three dimensions of shared context">
+              <li>
+                <strong>Across contributors</strong>
+                <span>Everyone — human and AI agent — builds from the same shared knowledge.</span>
+              </li>
+              <li>
+                <strong>Across time</strong>
+                <span>Work continues over days, weeks, or months without losing decisions or context.</span>
+              </li>
+              <li>
+                <strong>Across complexity</strong>
+                <span>Large projects grow through epics, tasks, and review gates without losing coherence.</span>
+              </li>
+            </ul>
+          </section>
 
         <section className="login-card" aria-label="Sign in or create account">
           <h2 className="login-card-title">Start your free account today</h2>
@@ -372,6 +358,77 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </form>
         </details>
       </section>
+        </div>
+
+        <section className="landing-pillars-section" aria-labelledby="pillars-heading">
+          <div className="landing-pillars-header">
+            <h2 id="pillars-heading" className="landing-pillars-title">
+              Remember. Coordinate. Scale.
+            </h2>
+            <p className="landing-pillars-subtitle">
+              Built to solve the three problems that break long-running AI software projects.
+            </p>
+          </div>
+
+          <div className="landing-visual-grid">
+            <figure className="landing-visual-card">
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/shared-context.jpg"
+                  alt="Shared context hub linking AI agents, developers, decisions, and architecture docs"
+                  className="landing-visual-img"
+                />
+              </div>
+              <figcaption className="landing-visual-caption">
+                <span className="landing-visual-tag">Across contributors</span>
+                <strong>Context fragmentation</strong>
+                <span>
+                  Knowledge gets lost between sessions, agents, and contributors. Developers and AI
+                  agents repeatedly have to reconstruct project history, decisions, and requirements
+                  instead of building on existing knowledge.
+                </span>
+              </figcaption>
+            </figure>
+
+            <figure className="landing-visual-card">
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/session-continuity.jpg"
+                  alt="Continuous project memory timeline preserving decisions from Day 1 to Week 2 to Month 3"
+                  className="landing-visual-img"
+                />
+              </div>
+              <figcaption className="landing-visual-caption">
+                <span className="landing-visual-tag">Across time</span>
+                <strong>Lost continuity across sessions</strong>
+                <span>
+                  Even a single developer working on a project over days, weeks, or months struggles
+                  to maintain context. Every new session risks losing important decisions, previous
+                  work, and the bigger picture.
+                </span>
+              </figcaption>
+            </figure>
+
+            <figure className="landing-visual-card">
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/planning-flow.jpg"
+                  alt="Software architecture epic branching into parallel tasks and subtasks with dependencies"
+                  className="landing-visual-img"
+                />
+              </div>
+              <figcaption className="landing-visual-caption">
+                <span className="landing-visual-tag">Across complexity</span>
+                <strong>Complexity at scale</strong>
+                <span>
+                  Large software projects span countless operations, sessions, and contributors.
+                  Without persistent shared context, maintaining a coherent understanding of the
+                  entire project becomes increasingly difficult.
+                </span>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
       </div>
     </main>
   );
