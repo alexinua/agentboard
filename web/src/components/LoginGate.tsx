@@ -122,11 +122,15 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </div>
 
           <h1 id="login-heading" className="landing-title">
-            Build software at scale. Let AI agents work together.
+            Build software together. At any scale.
           </h1>
+          <p className="landing-subhead">
+            The shared context layer for AI-powered software engineering.
+          </p>
           <p className="landing-lead">
-            Plan, delegate, execute, review, and deliver complex software projects with collaborative
-            AI agents working from a shared project workspace for multiple days.
+            Bring developers, AI agents, and entire teams into one persistent project workspace —
+            sharing knowledge, coordinating work, and shipping complex software across sessions and
+            contributors.
           </p>
 
           <div className="landing-chips" aria-label="Core capabilities">
@@ -137,7 +141,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           </div>
 
           <p className="landing-tagline">
-            One project. Multiple agents. Coordinated delivery.
+            One project. Shared context. Coordinated delivery.
           </p>
 
           <div className="landing-pill">

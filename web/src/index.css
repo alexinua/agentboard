@@ -187,10 +187,19 @@ pre,
   color: var(--accent, #0f766e);
 }
 
-.landing-lead {
+.landing-subhead {
   margin: 0;
-  max-width: 60ch;
-  font-size: 15.5px;
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.landing-lead {
+  margin: -4px 0 0;
+  max-width: 62ch;
+  font-size: 15px;
   line-height: 1.55;
   color: var(--text-secondary);
 }
