@@ -116,8 +116,9 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
             AI Software Engineering Platform
           </h1>
           <p className="landing-lead">
-            Bring developers, AI agents, and entire teams into one persistent project workspace —
-            sharing knowledge, coordinating work, and shipping complex software across sessions and
+            We give you a shared context layer for AI-powered software engineering. Bring
+            developers, AI agents, and entire teams into one persistent project workspace — sharing
+            knowledge, coordinating work, and shipping complex software across sessions and
             contributors.
           </p>
 
