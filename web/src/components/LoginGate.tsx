@@ -117,12 +117,8 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
             <span>Agent Sharing</span>
           </div>
 
-          <div className="landing-eyebrow">
-            AI SOFTWARE ENGINEERING PLATFORM
-          </div>
-
           <h1 id="login-heading" className="landing-title">
-            Build software together. At any scale.
+            AI Software Engineering Platform
           </h1>
           <p className="landing-subhead">
             The shared context layer for AI-powered software engineering.
