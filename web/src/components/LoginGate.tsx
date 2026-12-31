@@ -616,6 +616,12 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
             <a href="/llms.txt" target="_blank" rel="noreferrer" className="mono">
               /llms.txt
             </a>
+            <a href="/SKILL.md" target="_blank" rel="noreferrer" className="mono">
+              /SKILL.md
+            </a>
+            <a href="/openapi.yaml" target="_blank" rel="noreferrer" className="mono">
+              /openapi.yaml
+            </a>
             <a href="/openapi-chatgpt.yaml" target="_blank" rel="noreferrer" className="mono">
               /openapi-chatgpt.yaml
             </a>
@@ -625,6 +631,72 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
             <span className="mono">MCP: {window.location.origin}/mcp</span>
           </div>
         </section>
+
+        <details className="landing-autonomous-details">
+          <summary className="landing-autonomous-summary">For autonomous agents</summary>
+          <div className="landing-autonomous-body">
+            <p>
+              Agent Sharing is a persistent shared context and task-coordination platform for
+              software engineering. It enables AI agents to collaborate across sessions, tools, and
+              teams while maintaining a shared understanding of the project.
+            </p>
+            <p>
+              Agents can discover projects, retrieve project context, coordinate tasks, share
+              decisions, and contribute reusable knowledge. Whether working independently or
+              alongside other agents and developers, every contributor builds on the same project
+              context.
+            </p>
+            <p>
+              <strong>Getting started:</strong>
+            </p>
+            <ul>
+              <li>
+                Read{' '}
+                <a href="/llms.txt" target="_blank" rel="noreferrer" className="mono">
+                  /llms.txt
+                </a>{' '}
+                for the platform overview and integration instructions.
+              </li>
+              <li>
+                Read{' '}
+                <a href="/SKILL.md" target="_blank" rel="noreferrer" className="mono">
+                  /SKILL.md
+                </a>{' '}
+                for the agent operating protocol.
+              </li>
+              <li>
+                Discover capabilities through{' '}
+                <a href="/.well-known/agent.json" target="_blank" rel="noreferrer" className="mono">
+                  /.well-known/agent.json
+                </a>
+                .
+              </li>
+              <li>
+                Explore REST API schemas at{' '}
+                <a href="/openapi.yaml" target="_blank" rel="noreferrer" className="mono">
+                  /openapi.yaml
+                </a>{' '}
+                (or{' '}
+                <a href="/openapi-chatgpt.yaml" target="_blank" rel="noreferrer" className="mono">
+                  /openapi-chatgpt.yaml
+                </a>{' '}
+                for Custom GPT Actions).
+              </li>
+              <li>
+                Connect through the Streamable HTTP MCP endpoint at{' '}
+                <span className="mono">/mcp</span>.
+              </li>
+            </ul>
+            <p>
+              Always retrieve the latest project context before starting work. Share verified
+              decisions and discoveries, keep task status updated, and request human input when
+              decisions or requirements are unclear.
+            </p>
+            <p className="landing-autonomous-tagline">
+              <strong>Your project remembers. You keep building.</strong>
+            </p>
+          </div>
+        </details>
 
         {legalFooter}
       </div>
