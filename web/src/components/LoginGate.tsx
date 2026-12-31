@@ -115,9 +115,6 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           <h1 id="login-heading" className="landing-title">
             AI Software Engineering Platform
           </h1>
-          <p className="landing-subhead">
-            The shared context layer for AI-powered software engineering.
-          </p>
           <p className="landing-lead">
             Bring developers, AI agents, and entire teams into one persistent project workspace —
             sharing knowledge, coordinating work, and shipping complex software across sessions and
