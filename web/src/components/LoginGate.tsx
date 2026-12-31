@@ -532,8 +532,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
           <div className="landing-visual-grid">
             <figure className="landing-visual-card">
               <figcaption className="landing-visual-caption">
-                <span className="landing-visual-tag">Across contributors</span>
-                <strong>Context fragmentation</strong>
+                <strong>Eliminate context fragmentation</strong>
                 <span>
                   Knowledge gets lost between sessions, agents, and contributors. Developers and AI
                   agents repeatedly have to reconstruct project history, decisions, and requirements
@@ -551,8 +550,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
 
             <figure className="landing-visual-card">
               <figcaption className="landing-visual-caption">
-                <span className="landing-visual-tag">Across time</span>
-                <strong>Lost continuity across sessions</strong>
+                <strong>Prevent lost continuity across sessions</strong>
                 <span>
                   Even a single developer working on a project over days, weeks, or months struggles
                   to maintain context. Every new session risks losing important decisions, previous
@@ -570,8 +568,7 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
 
             <figure className="landing-visual-card">
               <figcaption className="landing-visual-caption">
-                <span className="landing-visual-tag">Across complexity</span>
-                <strong>Complexity at scale</strong>
+                <strong>Manage complexity at scale</strong>
                 <span>
                   Large software projects span countless operations, sessions, and contributors.
                   Without persistent shared context, maintaining a coherent understanding of the
