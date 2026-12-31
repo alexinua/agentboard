@@ -554,9 +554,10 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               <figcaption className="landing-visual-caption">
                 <strong>Prevent lost continuity across sessions</strong>
                 <span>
-                  Even a single developer working on a project over days, weeks, or months struggles
-                  to maintain context. Every new session risks losing important decisions, previous
-                  work, and the bigger picture.
+                  A project doesn&apos;t stop when a development session ends. Days or weeks later,
+                  it&apos;s easy to forget what you were doing, why decisions were made, or what
+                  needs to happen next. You shouldn&apos;t have to rediscover your own work every
+                  time you come back.
                 </span>
               </figcaption>
               <div className="landing-visual-img-wrap">
