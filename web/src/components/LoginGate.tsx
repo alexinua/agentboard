@@ -479,13 +479,6 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
 
           <div className="landing-visual-grid">
             <figure className="landing-visual-card">
-              <div className="landing-visual-img-wrap">
-                <img
-                  src="/images/shared-context.jpg"
-                  alt="Shared context hub linking AI agents, developers, decisions, and architecture docs"
-                  className="landing-visual-img"
-                />
-              </div>
               <figcaption className="landing-visual-caption">
                 <span className="landing-visual-tag">Across contributors</span>
                 <strong>Context fragmentation</strong>
@@ -495,16 +488,16 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                   instead of building on existing knowledge.
                 </span>
               </figcaption>
-            </figure>
-
-            <figure className="landing-visual-card">
               <div className="landing-visual-img-wrap">
                 <img
-                  src="/images/session-continuity.jpg"
-                  alt="Continuous project memory timeline preserving decisions from Day 1 to Week 2 to Month 3"
+                  src="/images/shared-context.jpg"
+                  alt="Shared context hub linking AI agents, developers, decisions, and architecture docs"
                   className="landing-visual-img"
                 />
               </div>
+            </figure>
+
+            <figure className="landing-visual-card">
               <figcaption className="landing-visual-caption">
                 <span className="landing-visual-tag">Across time</span>
                 <strong>Lost continuity across sessions</strong>
@@ -514,16 +507,16 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                   work, and the bigger picture.
                 </span>
               </figcaption>
-            </figure>
-
-            <figure className="landing-visual-card">
               <div className="landing-visual-img-wrap">
                 <img
-                  src="/images/planning-flow.jpg"
-                  alt="Software architecture epic branching into parallel tasks and subtasks with dependencies"
+                  src="/images/session-continuity.jpg"
+                  alt="Continuous project memory timeline preserving decisions from Day 1 to Week 2 to Month 3"
                   className="landing-visual-img"
                 />
               </div>
+            </figure>
+
+            <figure className="landing-visual-card">
               <figcaption className="landing-visual-caption">
                 <span className="landing-visual-tag">Across complexity</span>
                 <strong>Complexity at scale</strong>
@@ -533,6 +526,13 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                   entire project becomes increasingly difficult.
                 </span>
               </figcaption>
+              <div className="landing-visual-img-wrap">
+                <img
+                  src="/images/planning-flow.jpg"
+                  alt="Software architecture epic branching into parallel tasks and subtasks with dependencies"
+                  className="landing-visual-img"
+                />
+              </div>
             </figure>
           </div>
         </section>
