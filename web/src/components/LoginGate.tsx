@@ -391,16 +391,6 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
     <main className="login-shell landing-shell">
       <div className="landing-container">
         <header className="landing-topbar">
-          <a
-            href="/"
-            className="landing-nav-domain"
-            onClick={(e) => {
-              e.preventDefault();
-              navigate('landing');
-            }}
-          >
-            agentsharing.de
-          </a>
           <nav className="landing-nav-actions" aria-label="Account navigation">
             <a
               href="/login"
