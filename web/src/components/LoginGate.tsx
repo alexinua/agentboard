@@ -160,11 +160,11 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
   const legalFooter = (
     <footer className="landing-footer" aria-label="Legal and privacy">
       <span>
-        No tracking cookies or external fonts. Strictly necessary session cookies only.
+        We do not track visitors on this website. Account data is used strictly for you — never for promotion.
       </span>
       <nav className="landing-footer-links" aria-label="Legal links">
         <a href="/impressum">Impressum</a>
-        <a href="/privacy">Privacy Policy (Datenschutz)</a>
+        <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms of Service</a>
       </nav>
     </footer>
@@ -243,9 +243,10 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
                   <a href="/terms" target="_blank" rel="noreferrer">
                     Terms of Service
                   </a>
-                  . I acknowledge that choosing Google (or Microsoft) sign-in allows that provider
-                  to collect authentication data under its own privacy policy, and that Agent
-                  Sharing does not retain that provider data for itself or this website.
+                  . I understand my account data and IP addresses are stored strictly to operate the
+                  service for me (never for promotion), and that choosing Google (or Microsoft)
+                  sign-in allows that provider to collect authentication data under its own privacy
+                  policy, which Agent Sharing does not keep.
                 </span>
               </label>
 
