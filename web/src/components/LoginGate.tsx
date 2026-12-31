@@ -534,9 +534,11 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
               <figcaption className="landing-visual-caption">
                 <strong>Eliminate context fragmentation</strong>
                 <span>
-                  Knowledge gets lost between sessions, agents, and contributors. Developers and AI
-                  agents repeatedly have to reconstruct project history, decisions, and requirements
-                  instead of building on existing knowledge.
+                  Context gets lost between sessions, tools, and contributors. Whether you return to
+                  a project after a month, switch from Cursor to Antigravity, or bring a new
+                  developer or team into an existing project, important knowledge, decisions, and
+                  progress shouldn&apos;t disappear. Everyone should be able to pick up where the
+                  project left off.
                 </span>
               </figcaption>
               <div className="landing-visual-img-wrap">
