@@ -219,7 +219,7 @@
         </div>
 
         <div class="captcha-box">
-          <p id="captcha-prompt" class="captcha-title">How many closed circles (loops) are inside these digits?</p>
+          <p id="captcha-prompt" class="captcha-title">How many circles do you see below?</p>
           <p id="captcha-hint" class="captcha-hint">Example: 8 has 2, 9 has 1, 7 has 0</p>
           <div class="captcha-row">
             <div id="captcha-svg" class="captcha-svg" aria-live="polite">
@@ -235,7 +235,7 @@
                 maxlength="12"
                 autocomplete="off"
                 required
-                aria-label="Number of closed circles"
+                aria-label="Number of circles"
                 placeholder="Count"
               />
               <button id="captcha-refresh" type="button" class="btn-refresh">↻ New puzzle</button>
@@ -261,7 +261,6 @@
     <nav class="footer-nav" aria-label="Legal navigation">
       <a href="/">Home</a>
       <a href="/contact">Contact</a>
-      <a href="/impressum">Impressum</a>
       <a href="/privacy">Privacy Policy</a>
       <a href="/terms">Terms of Service</a>
     </nav>
@@ -340,7 +339,7 @@
             return;
           }
           if (!payload.captcha_answer) {
-            showStatus('err', 'Please count the closed circles in the puzzle image.');
+            showStatus('err', 'Please count the circles in the puzzle image.');
             answerEl.focus();
             return;
           }

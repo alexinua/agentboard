@@ -35,16 +35,15 @@
 		file_server
 	}
 
-	# Clean static legal routes required for Germany/EU and OpenAI Custom GPT Actions.
+	# Clean static legal routes; Impressum temporarily hidden until operator details are finalized.
 	handle /privacy {
 		root * /srv/web
 		rewrite * /privacy.html
 		file_server
 	}
-	handle /impressum {
-		root * /srv/web
-		rewrite * /impressum.html
-		file_server
+	@hidden_impressum path /impressum /impressum.html
+	handle @hidden_impressum {
+		respond "Not Found" 404
 	}
 	handle /terms {
 		root * /srv/web

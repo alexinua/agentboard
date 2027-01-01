@@ -108,7 +108,7 @@ func (c *contactCaptcha) generateForDigits(digits []byte, loops int, now time.Ti
 	return ContactChallenge{
 		Token:            encPayload + "." + sig,
 		SVG:              renderLoopCaptchaSVG(digits),
-		Prompt:           "How many closed circles (loops) are inside these digits?",
+		Prompt:           "How many circles do you see below?",
 		Hint:             "Example: 8 has 2, 9 has 1, 7 has 0",
 		ExpiresInSeconds: int(captchaTTL.Seconds()),
 	}, nil
