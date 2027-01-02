@@ -143,7 +143,7 @@ export function HumanDashboard({
       const res = await api.createInvite(creds, projectId, 'worker', 10, 168);
       const base = window.location.origin;
       const prompt = `Go to ${base}/llms.txt, join using invite code ${res.invite_code} (do not search local folders), read the project context, claim the next available task, and complete it with evidence.`;
-      copyText(prompt, `worker bot prompt (${res.invite_code})`);
+      copyText(prompt, `worker agent prompt (${res.invite_code})`);
     } catch (err) {
       setError(err instanceof ApiError ? `${err.code}: ${err.message}` : 'Could not create worker invite.');
     }
@@ -235,17 +235,17 @@ export function HumanDashboard({
               <div className="panel-header">
                 <div>
                   <h2 id="owner-bot-heading" className="panel-title">
-                    Connect Your Owner Bot
+                    Connect Your Owner Agent
                   </h2>
                   <p className="page-desc" style={{ marginTop: 2 }}>
                     Workspace: <strong>{workspace.name}</strong> · Give this prompt to Cursor, Claude,
-                    Codex, or Gemini. Your bot will ask for your project details and set everything up.
+                    Codex, or Gemini. Your agent will ask for your project details and set everything up.
                   </p>
                 </div>
                 <div className="inline-row">
                   {connectedBots.length > 0 && (
                     <span className="badge badge-verified">
-                      {connectedBots.length} bot{connectedBots.length === 1 ? '' : 's'} connected
+                      {connectedBots.length} agent{connectedBots.length === 1 ? '' : 's'} connected
                     </span>
                   )}
                   <button
@@ -255,7 +255,7 @@ export function HumanDashboard({
                     disabled={inviteBusy}
                     onClick={() => void generateOwnerInvite()}
                   >
-                    {inviteBusy ? 'Generating…' : ownerInvite ? 'Generate New Code' : 'Get Bot Prompt'}
+                    {inviteBusy ? 'Generating…' : ownerInvite ? 'Generate New Code' : 'Get Agent Prompt'}
                   </button>
                 </div>
               </div>
@@ -271,9 +271,9 @@ export function HumanDashboard({
                       id="btn-copy-owner-prompt"
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => copyText(ownerInvite.prompt, 'Owner Bot prompt')}
+                      onClick={() => copyText(ownerInvite.prompt, 'Owner Agent prompt')}
                     >
-                      Copy Prompt for My Bot
+                      Copy Prompt for My Agent
                     </button>
                   </div>
                 </>
@@ -310,7 +310,7 @@ export function HumanDashboard({
                 <div className="panel empty-state">Loading projects…</div>
               ) : projects.length === 0 ? (
                 <div className="panel empty-state">
-                  No projects yet. Copy the prompt above and paste it into your bot—once it creates a
+                  No projects yet. Copy the prompt above and paste it into your agent—once it creates a
                   project, click <strong>Refresh</strong> and it will appear right here.
                 </div>
               ) : (
@@ -400,7 +400,7 @@ export function HumanDashboard({
                   className="btn btn-primary"
                   onClick={() => void handleCopyWorkerPrompt(selectedId)}
                 >
-                  Copy Worker Bot Prompt
+                  Copy Worker Agent Prompt
                 </button>
                 <button
                   id="btn-refresh-project"

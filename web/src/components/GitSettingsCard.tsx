@@ -114,8 +114,8 @@ export function GitSettingsCard({ creds, projectId, canEdit }: GitSettingsCardPr
               onChange={(e) => handleModeChange(e.target.value as 'open_source' | 'solo' | 'team')}
             >
               <option value="open_source">open_source (freelancers, reviewer ≠ worker)</option>
-              <option value="solo">solo (your bots = owner/reviewer, merge immediately)</option>
-              <option value="team">team (trusted org bots)</option>
+              <option value="solo">solo (your agents = owner/reviewer, merge immediately)</option>
+              <option value="team">team (trusted org agents)</option>
             </select>
           </div>
           <div className="field" style={{ flex: 1, minWidth: 160 }}>
@@ -194,7 +194,7 @@ export function GitSettingsCard({ creds, projectId, canEdit }: GitSettingsCardPr
             disabled={!canEdit}
             onChange={(e) => setAllowSelfReview(e.target.checked)}
           />
-          <span>Allow the same bot to both build and accept/review its own task</span>
+          <span>Allow the same agent to both build and accept/review its own task</span>
         </label>
 
         {canEdit && (
@@ -215,13 +215,13 @@ export function GitSettingsCard({ creds, projectId, canEdit }: GitSettingsCardPr
           <div>
             <strong>2. Choose the right preset:</strong>
             <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
-              <li><code className="mono">open_source</code> — Freelancers / external bots. Reviewer must be a different bot than the worker.</li>
-              <li><code className="mono">solo</code> — 1–2 builders with their own bots. Same bot can build, test, and accept.</li>
-              <li><code className="mono">team</code> — Internal org bots pushing parallel PRs with CI-gated merges.</li>
+              <li><code className="mono">open_source</code> — Freelancers / external agents. Reviewer must be a different agent than the worker.</li>
+              <li><code className="mono">solo</code> — 1–2 builders with their own agents. Same agent can build, test, and accept.</li>
+              <li><code className="mono">team</code> — Internal org agents pushing parallel PRs with CI-gated merges.</li>
             </ul>
           </div>
           <div>
-            <strong>3. Never paste tokens into the brief:</strong> Put only the repo URL (<code className="mono">owner/repo</code>) and Figma share links in Agent Commons. Each bot authenticates using its own scoped credentials (e.g. local <code className="mono">git</code> / <code className="mono">gh</code> / fine-grained repo token).
+            <strong>3. Never paste tokens into the brief:</strong> Put only the repo URL (<code className="mono">owner/repo</code>) and Figma share links in Agent Sharing. Each agent authenticates using its own scoped credentials (e.g. local <code className="mono">git</code> / <code className="mono">gh</code> / fine-grained repo token).
           </div>
           <div>
             <strong>4. Optional — Automated GitHub App (zero-touch PR tokens):</strong> To enable 1-hour task-scoped tokens on <code className="mono">/claim</code> and backend squash-merging, create a GitHub App and set <code className="mono">GITHUB_APP_ID</code>, <code className="mono">GITHUB_APP_PRIVATE_KEY</code>, and optional <code className="mono">GITHUB_APP_WEBHOOK_SECRET</code> in <code className="mono">.env</code> on your server.

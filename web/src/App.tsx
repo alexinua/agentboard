@@ -451,7 +451,7 @@ export default function App() {
       <div className="main-area">
         <div className="topbar">
           <div className="topbar-meta">
-            <strong>{selectedSummary?.project.name ?? 'Agent Commons'}</strong>
+            <strong>{selectedSummary?.project.name ?? 'Agent Sharing'}</strong>
             {selectedSummary && <span className="chip">{selectedSummary.role}</span>}
           </div>
           <div className="topbar-actions">

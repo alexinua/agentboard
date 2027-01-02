@@ -133,7 +133,7 @@ export function NotificationsCard({ creds, projectId }: NotificationsCardProps) 
         <h2 className="panel-title">Notifications (Slack &amp; Webhooks)</h2>
       </div>
       <p className="page-desc" style={{ marginTop: 0 }}>
-        Get alerted in Slack or any HTTPS webhook when a reviewer bot flags a task as{' '}
+        Get alerted in Slack or any HTTPS webhook when a reviewer agent flags a task as{' '}
         <strong>Needs Human</strong> or hits the 3-cycle rework limit. Configured entirely here — no
         server restart needed.
       </p>

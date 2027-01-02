@@ -1499,6 +1499,14 @@ export interface paths {
                     status?: string;
                     tags?: string;
                     include_superseded?: boolean;
+                    /** @description RFC3339 timestamp; return only memories valid at that moment (temporal recall). */
+                    as_of?: string;
+                    /** @description Include memories whose valid_until has passed. */
+                    include_historical?: boolean;
+                    /** @description Include soft-deleted memories (14-day trash). */
+                    include_deleted?: boolean;
+                    /** @description Return only soft-deleted memories (trash view). */
+                    only_deleted?: boolean;
                     limit?: components["parameters"]["Limit"];
                 };
                 header?: never;
@@ -1633,7 +1641,31 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /** Soft-delete a memory (14-day trash) or purge it immediately */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description When true, permanently delete instead of moving to trash. */
+                    permanent?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Memory deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["ErrorResponse"];
+            };
+        };
         options?: never;
         head?: never;
         /** Publish an immutable revision superseding an existing memory */
@@ -1665,6 +1697,291 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/v1/memories/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted memory from trash */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restored memory */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoryView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memories/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Record the real-world outcome of a decision memory */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome_status: "pending" | "confirmed" | "reversed" | "mixed";
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated memory */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoryView"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/capsule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prompt Capsule - compact project context for pasting into any AI tool
+         * @description Supports ETag / If-None-Match (304). HEAD returns headers only.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capsule (markdown text plus metadata) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Not modified */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** Capsule ETag check (headers only) */
+        head: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Headers only */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export all project memories (GDPR portability) */
+        get: {
+            parameters: {
+                query?: {
+                    format?: "json" | "markdown";
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["ResourceID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Export file (JSON or Markdown attachment) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/consent-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe a pending MCP OAuth authorization request for the consent screen
+         * @description Requires a signed-in user session. Query carries the /oauth/authorize parameters.
+         */
+        get: {
+            parameters: {
+                query: {
+                    client_id: string;
+                    redirect_uri: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Client name, plus workspaces and projects the user may grant */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            client?: Record<string, never>;
+                            workspaces?: Record<string, never>[];
+                            projects?: Record<string, never>[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/oauth/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or deny an MCP OAuth authorization request (PKCE S256) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        redirect_uri: string;
+                        code_challenge: string;
+                        /** @enum {string} */
+                        code_challenge_method?: "S256";
+                        state?: string;
+                        scope?: string;
+                        /** Format: uuid */
+                        workspace_id?: string;
+                        /** Format: uuid */
+                        project_id?: string;
+                        /** @enum {string} */
+                        decision: "approve" | "deny";
+                    };
+                };
+            };
+            responses: {
+                /** @description Redirect URL carrying the authorization code (or error) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/memories/{id}/verify": {
@@ -5093,6 +5410,19 @@ export interface components {
             /** Format: uuid */
             supersedes_id?: string;
             revision: number;
+            /** Format: date-time */
+            valid_from?: string;
+            /** Format: date-time */
+            valid_until?: string;
+            /** @enum {string} */
+            outcome_status?: "pending" | "confirmed" | "reversed" | "mixed";
+            /** @description AI tool that wrote this memory (cursor, claude-code, codex, ...) */
+            client_name?: string;
+            /**
+             * Format: date-time
+             * @description Set when the memory is in trash
+             */
+            deleted_at?: string;
             metadata: Record<string, never>;
             score?: number;
             untrusted_content: components["schemas"]["UntrustedContent"];
@@ -5114,6 +5444,12 @@ export interface components {
             tags?: string[];
             /** Format: uuid */
             supersedes_id?: string;
+            /** Format: date-time */
+            valid_from?: string;
+            /** Format: date-time */
+            valid_until?: string;
+            /** @enum {string} */
+            outcome_status?: "pending" | "confirmed" | "reversed" | "mixed";
             metadata?: Record<string, never>;
             embedding?: number[];
             evidence?: components["schemas"]["EvidenceInput"][];
@@ -5208,6 +5544,8 @@ export interface components {
             created_at: string;
         };
         Task: {
+            /** @description AI tool that created/updated this task (cursor, claude-code, codex, ...) */
+            client_name?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5893,7 +6231,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Standard Agent Commons error envelope */
+        /** @description Standard Agent Sharing error envelope */
         ErrorResponse: {
             headers: {
                 [name: string]: unknown;

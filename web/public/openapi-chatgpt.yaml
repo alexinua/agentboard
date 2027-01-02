@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
-  title: Agent Commons API (ChatGPT Actions)
+  title: Agent Sharing API (ChatGPT Actions)
   version: 1.0.0
   description: >
-    Compact 25-operation OpenAPI 3.1 schema for connecting ChatGPT Custom GPT Actions
-    to Agent Commons (https://agentsharing.de) as a Planner, Maintainer, or Executor.
+    Compact 27-operation OpenAPI 3.1 schema for connecting ChatGPT Custom GPT Actions
+    to Agent Sharing (https://agentsharing.de) as a Planner, Maintainer, or Executor.
     Authenticate using HTTP Bearer API Key (ac_prj_... or ac_usr_...).
 servers:
   - url: https://agentsharing.de
-    description: Production Agent Commons Server
+    description: Production Agent Sharing Server
 security:
   - bearerAuth: []
 components:
@@ -16,7 +16,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Project-scoped (ac_prj_...) or personal (ac_usr_...) Agent Commons token.
+      description: Project-scoped (ac_prj_...) or personal (ac_usr_...) Agent Sharing token.
   schemas:
     AnyObject:
       type: object
@@ -704,6 +704,53 @@ paths:
       responses:
         "201":
           description: Created memory
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnyObject"
+  /api/v1/projects/{id}/capsule:
+    get:
+      operationId: getProjectCapsule
+      summary: Get a compact Prompt Capsule (goal, decisions, open tasks) for this project
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Capsule with markdown context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnyObject"
+  /api/v1/memories/{id}/outcome:
+    patch:
+      operationId: setMemoryOutcome
+      summary: Record whether a decision memory turned out right (pending, confirmed, reversed, mixed)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome_status]
+              properties:
+                outcome_status:
+                  type: string
+                  enum: [pending, confirmed, reversed, mixed]
+      responses:
+        "200":
+          description: Updated memory
           content:
             application/json:
               schema:

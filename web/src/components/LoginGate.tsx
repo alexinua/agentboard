@@ -98,9 +98,11 @@ export function LoginGate({ onTokenLogin, onUserAuth }: LoginGateProps) {
         setError('Please check the consent box below to agree to the Privacy Policy and Terms before continuing.');
         return;
       }
-      if (window.location.pathname.startsWith('/claim/') || window.location.pathname.startsWith('/join/')) {
+      const curPath = window.location.pathname;
+      if (curPath.startsWith('/claim/') || curPath.startsWith('/join/') || curPath.startsWith('/oauth/consent')) {
         try {
-          sessionStorage.setItem('ac_post_login_path', window.location.pathname);
+          const keepQuery = curPath.startsWith('/oauth/consent');
+          sessionStorage.setItem('ac_post_login_path', keepQuery ? curPath + window.location.search : curPath);
         } catch {
           // ignore storage failures
         }

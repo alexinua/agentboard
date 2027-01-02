@@ -455,7 +455,7 @@ export function ProjectOverview({
                     className="btn btn-secondary btn-sm"
                     onClick={() =>
                       copyText(
-                        `You are connected to Agent Commons project ${projectId} (${p.name}) as a Planner, Maintainer, and Executor.\n` +
+                        `You are connected to Agent Sharing project ${projectId} (${p.name}) as a Planner, Maintainer, and Executor.\n` +
                           `1. Always call getProjectContext first before planning or working.\n` +
                           `2. To plan large work, create task_kind="epic" containers with child tasks/subtasks and dependencies.\n` +
                           `3. To execute work, call listProjectTasks (available_only=true), claimTask one at a time, and submitTask with status="in_review" and a clear result_summary_md.\n` +

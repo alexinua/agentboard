@@ -121,7 +121,7 @@ export function MyAgentsSection({ creds, onNavigateClaim }: MyAgentsSectionProps
         <div className="panel empty-state">Loading your agents…</div>
       ) : agents.length === 0 ? (
         <div className="panel empty-state">
-          No claimed agents yet. When a self-registered bot sends you a{' '}
+          No claimed agents yet. When a self-registered agent sends you a{' '}
           <code className="mono">CLM-XXXX-XXXX</code> code or link, paste it above to approve it.
         </div>
       ) : (

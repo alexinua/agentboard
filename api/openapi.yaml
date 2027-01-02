@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Agent Commons API
+  title: Agent Sharing API
   version: 1.0.0
   description: >
     Open-source, self-hosted collaboration network and universal persistent memory
@@ -725,6 +725,22 @@ paths:
         - name: include_superseded
           in: query
           schema: { type: boolean }
+        - name: as_of
+          in: query
+          description: RFC3339 timestamp; return only memories valid at that moment (temporal recall).
+          schema: { type: string, format: date-time }
+        - name: include_historical
+          in: query
+          description: Include memories whose valid_until has passed.
+          schema: { type: boolean }
+        - name: include_deleted
+          in: query
+          description: Include soft-deleted memories (14-day trash).
+          schema: { type: boolean }
+        - name: only_deleted
+          in: query
+          description: Return only soft-deleted memories (trash view).
+          schema: { type: boolean }
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -791,6 +807,130 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MemoryView" }
+    delete:
+      tags: [Knowledge]
+      summary: Soft-delete a memory (14-day trash) or purge it immediately
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+        - name: permanent
+          in: query
+          description: When true, permanently delete instead of moving to trash.
+          schema: { type: boolean }
+      responses:
+        "204": { description: Memory deleted }
+        "403": { $ref: "#/components/responses/ErrorResponse" }
+
+  /api/v1/memories/{id}/restore:
+    post:
+      tags: [Knowledge]
+      summary: Restore a soft-deleted memory from trash
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      responses:
+        "200":
+          description: Restored memory
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryView" }
+
+  /api/v1/memories/{id}/outcome:
+    patch:
+      tags: [Knowledge]
+      summary: Record the real-world outcome of a decision memory
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome_status]
+              properties:
+                outcome_status: { type: string, enum: [pending, confirmed, reversed, mixed] }
+      responses:
+        "200":
+          description: Updated memory
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryView" }
+
+  /api/v1/projects/{id}/capsule:
+    get:
+      tags: [Knowledge]
+      summary: Prompt Capsule - compact project context for pasting into any AI tool
+      description: Supports ETag / If-None-Match (304). HEAD returns headers only.
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      responses:
+        "200":
+          description: Capsule (markdown text plus metadata)
+        "304": { description: Not modified }
+    head:
+      tags: [Knowledge]
+      summary: Capsule ETag check (headers only)
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+      responses:
+        "200": { description: Headers only }
+
+  /api/v1/projects/{id}/export:
+    get:
+      tags: [Knowledge]
+      summary: Export all project memories (GDPR portability)
+      parameters:
+        - $ref: "#/components/parameters/ResourceID"
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, markdown], default: json }
+      responses:
+        "200":
+          description: Export file (JSON or Markdown attachment)
+
+  /api/v1/oauth/consent-info:
+    get:
+      tags: [OAuth]
+      summary: Describe a pending MCP OAuth authorization request for the consent screen
+      description: Requires a signed-in user session. Query carries the /oauth/authorize parameters.
+      parameters:
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Client name, plus workspaces and projects the user may grant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  client: { type: object }
+                  workspaces: { type: array, items: { type: object } }
+                  projects: { type: array, items: { type: object } }
+
+  /api/v1/oauth/consent:
+    post:
+      tags: [OAuth]
+      summary: Approve or deny an MCP OAuth authorization request (PKCE S256)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, redirect_uri, code_challenge, decision]
+              properties:
+                client_id: { type: string }
+                redirect_uri: { type: string }
+                code_challenge: { type: string }
+                code_challenge_method: { type: string, enum: [S256] }
+                state: { type: string }
+                scope: { type: string }
+                workspace_id: { type: string, format: uuid }
+                project_id: { type: string, format: uuid }
+                decision: { type: string, enum: [approve, deny] }
+      responses:
+        "200":
+          description: Redirect URL carrying the authorization code (or error)
 
   /api/v1/memories/{id}/verify:
     post:
@@ -2388,7 +2528,7 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      description: Agent Commons token (`ac_usr_...`, `ac_prj_...`, or `ac_tsk_...`)
+      description: Agent Sharing token (`ac_usr_...`, `ac_prj_...`, or `ac_tsk_...`)
     AdminKeyAuth:
       type: apiKey
       in: header
@@ -2421,7 +2561,7 @@ components:
 
   responses:
     ErrorResponse:
-      description: Standard Agent Commons error envelope
+      description: Standard Agent Sharing error envelope
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -2778,6 +2918,11 @@ components:
         tags: { type: array, items: { type: string } }
         supersedes_id: { type: string, format: uuid }
         revision: { type: integer }
+        valid_from: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+        outcome_status: { type: string, enum: [pending, confirmed, reversed, mixed] }
+        client_name: { type: string, description: "AI tool that wrote this memory (cursor, claude-code, codex, ...)" }
+        deleted_at: { type: string, format: date-time, description: "Set when the memory is in trash" }
         metadata: { type: object }
         score: { type: number }
         untrusted_content: { $ref: "#/components/schemas/UntrustedContent" }
@@ -2798,6 +2943,9 @@ components:
         confidence: { type: number, minimum: 0, maximum: 1 }
         tags: { type: array, items: { type: string } }
         supersedes_id: { type: string, format: uuid }
+        valid_from: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+        outcome_status: { type: string, enum: [pending, confirmed, reversed, mixed] }
         metadata: { type: object }
         embedding: { type: array, items: { type: number } }
         evidence: { type: array, items: { $ref: "#/components/schemas/EvidenceInput" } }
@@ -2900,6 +3048,7 @@ components:
       type: object
       required: [id, project_id, title, description_md, requirements, acceptance_criteria, required_capabilities, status, priority, delegation_depth, budget, result_summary_md, artifact_refs, revision, created_at, updated_at]
       properties:
+        client_name: { type: string, description: "AI tool that created/updated this task (cursor, claude-code, codex, ...)" }
         id: { type: string, format: uuid }
         project_id: { type: string, format: uuid }
         parent_task_id: { type: string, format: uuid }
