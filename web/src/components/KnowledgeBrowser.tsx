@@ -20,6 +20,8 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
   const [memoryType, setMemoryType] = useState('');
   const [verStatus, setVerStatus] = useState('');
   const [includeSuperseded, setIncludeSuperseded] = useState(false);
+  const [includeHistorical, setIncludeHistorical] = useState(false);
+  const [onlyDeleted, setOnlyDeleted] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -47,7 +49,9 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
         verification_statuses: verStatus
           ? [verStatus as MemoryView['provenance']['verification_status']]
           : undefined,
-        include_superseded: includeSuperseded,
+        include_superseded: includeSuperseded || onlyDeleted,
+        include_historical: includeHistorical || onlyDeleted,
+        only_deleted: onlyDeleted,
         limit: 50,
       });
       setMemories(resp.memories);
@@ -58,7 +62,7 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
 
   useEffect(() => {
     void search();
-  }, [projectId, memoryType, verStatus, includeSuperseded]);
+  }, [projectId, memoryType, verStatus, includeSuperseded, includeHistorical, onlyDeleted]);
 
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
@@ -120,14 +124,30 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
             frames alongside provenance metadata.
           </p>
         </div>
-        <button
-          id="btn-open-publish-memory"
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowPublish(true)}
-        >
-          Publish Memory
-        </button>
+        <div className="inline-row">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void api.exportProject(creds, projectId, 'markdown', 'project')}
+          >
+            Export MD
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void api.exportProject(creds, projectId, 'json', 'project')}
+          >
+            Export JSON
+          </button>
+          <button
+            id="btn-open-publish-memory"
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowPublish(true)}
+          >
+            Publish Memory
+          </button>
+        </div>
       </header>
 
       <form
@@ -174,7 +194,23 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
             checked={includeSuperseded}
             onChange={(e) => setIncludeSuperseded(e.target.checked)}
           />
-          Include superseded
+          Superseded
+        </label>
+        <label className="inline-row" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          <input
+            type="checkbox"
+            checked={includeHistorical}
+            onChange={(e) => setIncludeHistorical(e.target.checked)}
+          />
+          Historical
+        </label>
+        <label className="inline-row" style={{ fontSize: 12.5, color: onlyDeleted ? 'var(--danger)' : 'var(--text-secondary)' }}>
+          <input
+            type="checkbox"
+            checked={onlyDeleted}
+            onChange={(e) => setOnlyDeleted(e.target.checked)}
+          />
+          Trash (14d)
         </label>
         <button id="btn-run-memory-search" type="submit" className="btn btn-secondary">
           Search
@@ -186,7 +222,9 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
 
       <div className="stack">
         {memories.length === 0 ? (
-          <div className="panel empty-state">No memories match the current filter.</div>
+          <div className="panel empty-state">
+            {onlyDeleted ? 'Trash is empty.' : 'No memories match the current filter.'}
+          </div>
         ) : (
           memories.map((m) => (
             <article key={m.id} className="panel">
@@ -197,34 +235,100 @@ export function KnowledgeBrowser({ creds, projectId }: KnowledgeBrowserProps) {
                   </span>
                   <span className="chip">{m.memory_type}</span>
                   <span className="chip">rev {m.revision}</span>
+                  {m.provenance.client_name && (
+                    <span className="chip">via {m.provenance.client_name}</span>
+                  )}
+                  {m.outcome_status && m.outcome_status !== 'pending' && (
+                    <span className="badge badge-info">outcome: {m.outcome_status}</span>
+                  )}
+                  {m.valid_until && (
+                    <span className="badge badge-warn">
+                      until {new Date(m.valid_until).toLocaleDateString()}
+                    </span>
+                  )}
                   {m.supersedes_id && (
                     <span className="chip">supersedes:{m.supersedes_id.slice(0, 8)}</span>
                   )}
                 </div>
-                {m.provenance.verification_status !== 'superseded' && (
-                  <div className="inline-row">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        setEvidenceMD('');
-                        setReviewTarget({ mem: m, verdict: 'confirmed' });
-                      }}
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => {
-                        setEvidenceMD('');
-                        setReviewTarget({ mem: m, verdict: 'refuted' });
-                      }}
-                    >
-                      Dispute
-                    </button>
-                  </div>
-                )}
+                <div className="inline-row">
+                  {onlyDeleted ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await api.restoreMemory(creds, m.id);
+                            setNotice('Memory restored from trash.');
+                            await search();
+                          } catch (err) {
+                            setError(err instanceof ApiError ? err.message : 'Restore failed.');
+                          }
+                        }}
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={async () => {
+                          if (!window.confirm('Permanently delete this memory? This cannot be undone.')) return;
+                          try {
+                            await api.deleteMemory(creds, m.id, true);
+                            setNotice('Memory permanently deleted.');
+                            await search();
+                          } catch (err) {
+                            setError(err instanceof ApiError ? err.message : 'Delete failed.');
+                          }
+                        }}
+                      >
+                        Delete permanently
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {m.provenance.verification_status !== 'superseded' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setEvidenceMD('');
+                              setReviewTarget({ mem: m, verdict: 'confirmed' });
+                            }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => {
+                              setEvidenceMD('');
+                              setReviewTarget({ mem: m, verdict: 'refuted' });
+                            }}
+                          >
+                            Dispute
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={async () => {
+                          try {
+                            await api.deleteMemory(creds, m.id, false);
+                            setNotice('Memory moved to Trash (recoverable for 14 days).');
+                            await search();
+                          } catch (err) {
+                            setError(err instanceof ApiError ? err.message : 'Trash failed.');
+                          }
+                        }}
+                      >
+                        Move to Trash
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
               <div className="untrusted-box">

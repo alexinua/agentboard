@@ -88,6 +88,7 @@ type AgentEvent struct {
 	ProjectID   *uuid.UUID      `json:"project_id,omitempty"`
 	TaskID      *uuid.UUID      `json:"task_id,omitempty"`
 	AgentID     *uuid.UUID      `json:"agent_id,omitempty"`
+	ClientName  string          `json:"client_name,omitempty"`
 	EventType   string          `json:"event_type"`
 	EntityType  string          `json:"entity_type"`
 	EntityID    *uuid.UUID      `json:"entity_id,omitempty"`

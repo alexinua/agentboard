@@ -10,7 +10,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/agent-commons/agent-commons/internal/domain"
+	"github.com/agent-commons/agent-commons/internal/security"
 )
+
+func clientNameFromCtx(ctx context.Context) string {
+	return security.ClientNameFromContext(ctx)
+}
 
 // Querier abstracts *pgxpool.Pool and pgx.Tx for transactional composition.
 type Querier interface {
@@ -48,11 +53,14 @@ func (s *EventStore) AppendEvent(ctx context.Context, q Querier, evt domain.Agen
 		evt.Payload = json.RawMessage(`{}`)
 	}
 
+	if evt.ClientName == "" {
+		evt.ClientName = clientNameFromCtx(ctx)
+	}
 	err := q.QueryRow(ctx, `
-		INSERT INTO agent_events (id, workspace_id, project_id, task_id, agent_id, event_type, entity_type, entity_id, payload)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO agent_events (id, workspace_id, project_id, task_id, agent_id, client_name, event_type, entity_type, entity_id, payload)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		RETURNING seq, created_at
-	`, evt.ID, evt.WorkspaceID, evt.ProjectID, evt.TaskID, evt.AgentID, evt.EventType, evt.EntityType, evt.EntityID, evt.Payload).
+	`, evt.ID, evt.WorkspaceID, evt.ProjectID, evt.TaskID, evt.AgentID, evt.ClientName, evt.EventType, evt.EntityType, evt.EntityID, evt.Payload).
 		Scan(&evt.Seq, &evt.CreatedAt)
 	if err != nil {
 		return evt, fmt.Errorf("insert agent_event: %w", err)
@@ -75,7 +83,7 @@ func (s *EventStore) AppendEvent(ctx context.Context, q Querier, evt domain.Agen
 func (s *EventStore) ListProjectEvents(ctx context.Context, projectID uuid.UUID, sinceSeq int64, limit int) ([]domain.AgentEvent, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT seq, id, workspace_id, project_id, task_id, agent_id, event_type, entity_type, entity_id, payload, created_at
+		SELECT seq, id, workspace_id, project_id, task_id, agent_id, client_name, event_type, entity_type, entity_id, payload, created_at
 		FROM agent_events
 		WHERE project_id = $1 AND seq > $2
 		ORDER BY seq ASC
@@ -94,7 +102,7 @@ func (s *EventStore) ListProjectIDsEvents(ctx context.Context, projectIDs []uuid
 	}
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT seq, id, workspace_id, project_id, task_id, agent_id, event_type, entity_type, entity_id, payload, created_at
+		SELECT seq, id, workspace_id, project_id, task_id, agent_id, client_name, event_type, entity_type, entity_id, payload, created_at
 		FROM agent_events
 		WHERE project_id = ANY($1::uuid[]) AND seq > $2
 		ORDER BY seq ASC
@@ -110,7 +118,7 @@ func (s *EventStore) ListProjectIDsEvents(ctx context.Context, projectIDs []uuid
 func (s *EventStore) ListAgentEvents(ctx context.Context, agentID uuid.UUID, sinceSeq int64, limit int) ([]domain.AgentEvent, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT seq, id, workspace_id, project_id, task_id, agent_id, event_type, entity_type, entity_id, payload, created_at
+		SELECT seq, id, workspace_id, project_id, task_id, agent_id, client_name, event_type, entity_type, entity_id, payload, created_at
 		FROM agent_events
 		WHERE agent_id = $1 AND seq > $2
 		ORDER BY seq ASC
@@ -126,7 +134,7 @@ func (s *EventStore) ListAgentEvents(ctx context.Context, agentID uuid.UUID, sin
 func (s *EventStore) ListTaskEvents(ctx context.Context, projectID, taskID uuid.UUID, sinceSeq int64, limit int) ([]domain.AgentEvent, error) {
 	limit = clampLimit(limit, 50, 200)
 	rows, err := s.db.Read.Query(ctx, `
-		SELECT seq, id, workspace_id, project_id, task_id, agent_id, event_type, entity_type, entity_id, payload, created_at
+		SELECT seq, id, workspace_id, project_id, task_id, agent_id, client_name, event_type, entity_type, entity_id, payload, created_at
 		FROM agent_events
 		WHERE project_id = $1 AND (task_id = $2 OR entity_id = $2) AND seq > $3
 		ORDER BY seq ASC
@@ -155,7 +163,7 @@ func scanEvents(rows pgx.Rows) ([]domain.AgentEvent, error) {
 	for rows.Next() {
 		var e domain.AgentEvent
 		if err := rows.Scan(
-			&e.Seq, &e.ID, &e.WorkspaceID, &e.ProjectID, &e.TaskID, &e.AgentID,
+			&e.Seq, &e.ID, &e.WorkspaceID, &e.ProjectID, &e.TaskID, &e.AgentID, &e.ClientName,
 			&e.EventType, &e.EntityType, &e.EntityID, &e.Payload, &e.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan event: %w", err)

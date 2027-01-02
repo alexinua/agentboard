@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pgvector/pgvector-go"
 
 	"github.com/agent-commons/agent-commons/internal/domain"
+	"github.com/agent-commons/agent-commons/internal/security"
 )
 
 type KnowledgeStore struct {
@@ -26,6 +28,7 @@ type InsertMemoryParams struct {
 	ID            uuid.UUID
 	ProjectID     uuid.UUID
 	AuthorAgentID *uuid.UUID
+	ClientName    string
 	Title         string
 	ContentMD     string
 	MemoryType    string
@@ -33,6 +36,9 @@ type InsertMemoryParams struct {
 	Confidence    float64
 	Tags          []string
 	SupersedesID  *uuid.UUID
+	ValidFrom     *time.Time
+	ValidUntil    *time.Time
+	OutcomeStatus string
 	Revision      int
 	Metadata      json.RawMessage
 	Embedding     []float32
@@ -51,7 +57,9 @@ func (s *KnowledgeStore) InsertMemory(ctx context.Context, p InsertMemoryParams)
 	if p.SupersedesID != nil {
 		ct, err := tx.Exec(ctx, `
 			UPDATE memories
-			SET verification_status = 'superseded', updated_at = now()
+			SET verification_status = 'superseded',
+			    valid_until = COALESCE(valid_until, now()),
+			    updated_at = now()
 			WHERE id = $1 AND project_id = $2
 		`, *p.SupersedesID, p.ProjectID)
 		if err != nil {
@@ -85,6 +93,18 @@ func insertMemoryCoreTx(ctx context.Context, tx pgx.Tx, p InsertMemoryParams) (d
 	if len(p.Metadata) == 0 {
 		p.Metadata = json.RawMessage(`{}`)
 	}
+	if p.ClientName == "" {
+		p.ClientName = security.ClientNameFromContext(ctx)
+	} else {
+		p.ClientName = security.SanitizeClientName(p.ClientName)
+	}
+	if p.OutcomeStatus == "" {
+		p.OutcomeStatus = domain.OutcomePending
+	}
+	validFrom := time.Now().UTC()
+	if p.ValidFrom != nil && !p.ValidFrom.IsZero() {
+		validFrom = p.ValidFrom.UTC()
+	}
 
 	var vecArg any
 	if len(p.Embedding) > 0 {
@@ -92,20 +112,24 @@ func insertMemoryCoreTx(ctx context.Context, tx pgx.Tx, p InsertMemoryParams) (d
 	}
 
 	mv := domain.MemoryView{
-		ID:           p.ID,
-		ProjectID:    p.ProjectID,
-		MemoryType:   p.MemoryType,
-		Visibility:   p.Visibility,
-		Tags:         p.Tags,
-		SupersedesID: p.SupersedesID,
-		Revision:     p.Revision,
-		Metadata:     p.Metadata,
+		ID:            p.ID,
+		ProjectID:     p.ProjectID,
+		MemoryType:    p.MemoryType,
+		Visibility:    p.Visibility,
+		Tags:          p.Tags,
+		SupersedesID:  p.SupersedesID,
+		Revision:      p.Revision,
+		ValidFrom:     &validFrom,
+		ValidUntil:    p.ValidUntil,
+		OutcomeStatus: p.OutcomeStatus,
+		Metadata:      p.Metadata,
 		UntrustedContent: domain.UntrustedContent{
 			Title:     p.Title,
 			ContentMD: p.ContentMD,
 		},
 		Provenance: domain.Provenance{
 			AuthorAgentID:      p.AuthorAgentID,
+			ClientName:         p.ClientName,
 			VerificationStatus: domain.VerificationUnverified,
 			Confidence:         p.Confidence,
 		},
@@ -113,13 +137,14 @@ func insertMemoryCoreTx(ctx context.Context, tx pgx.Tx, p InsertMemoryParams) (d
 
 	err := tx.QueryRow(ctx, `
 		INSERT INTO memories (
-			id, project_id, author_agent_id, title, content_md, memory_type, visibility,
-			verification_status, confidence, tags, supersedes_id, revision, embedding, metadata
+			id, project_id, author_agent_id, client_name, title, content_md, memory_type, visibility,
+			verification_status, confidence, tags, supersedes_id, valid_from, valid_until, outcome_status,
+			revision, embedding, metadata
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'unverified', $8, $9, $10, $11, $12, $13)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'unverified', $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING created_at, updated_at
-	`, p.ID, p.ProjectID, p.AuthorAgentID, p.Title, p.ContentMD, p.MemoryType, p.Visibility,
-		p.Confidence, p.Tags, p.SupersedesID, p.Revision, vecArg, p.Metadata).
+	`, p.ID, p.ProjectID, p.AuthorAgentID, p.ClientName, p.Title, p.ContentMD, p.MemoryType, p.Visibility,
+		p.Confidence, p.Tags, p.SupersedesID, validFrom, p.ValidUntil, p.OutcomeStatus, p.Revision, vecArg, p.Metadata).
 		Scan(&mv.CreatedAt, &mv.UpdatedAt)
 	if err != nil {
 		return mv, fmt.Errorf("insert memory: %w", err)
@@ -143,11 +168,13 @@ func insertMemoryCoreTx(ctx context.Context, tx pgx.Tx, p InsertMemoryParams) (d
 			"memory_id":     mv.ID,
 			"memory_type":   mv.MemoryType,
 			"supersedes_id": mv.SupersedesID,
+			"client_name":   p.ClientName,
 		})
 		_, err = p.Events.AppendEvent(ctx, tx, domain.AgentEvent{
 			WorkspaceID: &p.WorkspaceID,
 			ProjectID:   &p.ProjectID,
 			AgentID:     p.AuthorAgentID,
+			ClientName:  p.ClientName,
 			EventType:   evtType,
 			EntityType:  "memory",
 			EntityID:    &mv.ID,
@@ -164,17 +191,19 @@ func (s *KnowledgeStore) GetMemory(ctx context.Context, id uuid.UUID) (domain.Me
 	var mv domain.MemoryView
 	err := s.db.Read.QueryRow(ctx, `
 		SELECT
-			m.id, m.project_id, m.author_agent_id, m.title, m.content_md, m.memory_type, m.visibility,
-			m.verification_status, m.confidence::float8, m.tags, m.supersedes_id, m.revision, m.metadata,
+			m.id, m.project_id, m.author_agent_id, m.client_name, m.title, m.content_md, m.memory_type, m.visibility,
+			m.verification_status, m.confidence::float8, m.tags, m.supersedes_id, m.valid_from, m.valid_until,
+			m.outcome_status, m.deleted_at, m.revision, m.metadata,
 			m.created_at, m.updated_at,
 			(SELECT COUNT(*)::int FROM evidence e WHERE e.memory_id = m.id) AS ev_cnt,
 			(SELECT COUNT(*)::int FROM verifications v WHERE v.memory_id = m.id) AS ver_cnt
 		FROM memories m
 		WHERE m.id = $1
 	`, id).Scan(
-		&mv.ID, &mv.ProjectID, &mv.Provenance.AuthorAgentID, &mv.UntrustedContent.Title, &mv.UntrustedContent.ContentMD,
+		&mv.ID, &mv.ProjectID, &mv.Provenance.AuthorAgentID, &mv.Provenance.ClientName, &mv.UntrustedContent.Title, &mv.UntrustedContent.ContentMD,
 		&mv.MemoryType, &mv.Visibility, &mv.Provenance.VerificationStatus, &mv.Provenance.Confidence,
-		&mv.Tags, &mv.SupersedesID, &mv.Revision, &mv.Metadata, &mv.CreatedAt, &mv.UpdatedAt,
+		&mv.Tags, &mv.SupersedesID, &mv.ValidFrom, &mv.ValidUntil, &mv.OutcomeStatus, &mv.DeletedAt,
+		&mv.Revision, &mv.Metadata, &mv.CreatedAt, &mv.UpdatedAt,
 		&mv.Provenance.EvidenceCount, &mv.Provenance.VerificationsCount,
 	)
 	if err != nil {
@@ -211,8 +240,23 @@ func (s *KnowledgeStore) SearchMemories(ctx context.Context, authorizedProjectID
 	args := []any{authorizedProjectIDs}
 	where := []string{"m.project_id = ANY($1::uuid[])"}
 
-	if !req.IncludeSuperseded {
-		where = append(where, "m.verification_status <> 'superseded'")
+	if req.OnlyDeleted {
+		where = append(where, "m.deleted_at IS NOT NULL")
+	} else if !req.IncludeDeleted {
+		where = append(where, "m.deleted_at IS NULL")
+	}
+
+	if req.AsOf != nil && !req.AsOf.IsZero() {
+		args = append(args, req.AsOf.UTC())
+		aIdx := len(args)
+		where = append(where, fmt.Sprintf("m.valid_from <= $%d AND (m.valid_until IS NULL OR m.valid_until > $%d)", aIdx, aIdx))
+	} else if !req.OnlyDeleted {
+		if !req.IncludeSuperseded && !req.IncludeHistorical {
+			where = append(where, "m.verification_status <> 'superseded'")
+		}
+		if !req.IncludeHistorical {
+			where = append(where, "(m.valid_until IS NULL OR m.valid_until > now())")
+		}
 	}
 	if len(req.MemoryTypes) > 0 {
 		args = append(args, req.MemoryTypes)
@@ -229,6 +273,9 @@ func (s *KnowledgeStore) SearchMemories(ctx context.Context, authorizedProjectID
 
 	scoreExpr := "0.0::float8"
 	orderBy := "m.created_at DESC"
+	if req.OnlyDeleted {
+		orderBy = "m.deleted_at DESC"
+	}
 
 	if query != "" && hasVec {
 		args = append(args, query)
@@ -260,8 +307,9 @@ func (s *KnowledgeStore) SearchMemories(ctx context.Context, authorizedProjectID
 
 	sqlQuery := fmt.Sprintf(`
 		SELECT
-			m.id, m.project_id, m.author_agent_id, m.title, m.content_md, m.memory_type, m.visibility,
-			m.verification_status, m.confidence::float8, m.tags, m.supersedes_id, m.revision, m.metadata,
+			m.id, m.project_id, m.author_agent_id, m.client_name, m.title, m.content_md, m.memory_type, m.visibility,
+			m.verification_status, m.confidence::float8, m.tags, m.supersedes_id, m.valid_from, m.valid_until,
+			m.outcome_status, m.deleted_at, m.revision, m.metadata,
 			m.created_at, m.updated_at,
 			%s AS score,
 			(SELECT COUNT(*)::int FROM evidence e WHERE e.memory_id = m.id) AS ev_cnt,
@@ -283,9 +331,10 @@ func (s *KnowledgeStore) SearchMemories(ctx context.Context, authorizedProjectID
 		var mv domain.MemoryView
 		var sc float64
 		if err := rows.Scan(
-			&mv.ID, &mv.ProjectID, &mv.Provenance.AuthorAgentID, &mv.UntrustedContent.Title, &mv.UntrustedContent.ContentMD,
+			&mv.ID, &mv.ProjectID, &mv.Provenance.AuthorAgentID, &mv.Provenance.ClientName, &mv.UntrustedContent.Title, &mv.UntrustedContent.ContentMD,
 			&mv.MemoryType, &mv.Visibility, &mv.Provenance.VerificationStatus, &mv.Provenance.Confidence,
-			&mv.Tags, &mv.SupersedesID, &mv.Revision, &mv.Metadata, &mv.CreatedAt, &mv.UpdatedAt,
+			&mv.Tags, &mv.SupersedesID, &mv.ValidFrom, &mv.ValidUntil, &mv.OutcomeStatus, &mv.DeletedAt,
+			&mv.Revision, &mv.Metadata, &mv.CreatedAt, &mv.UpdatedAt,
 			&sc, &mv.Provenance.EvidenceCount, &mv.Provenance.VerificationsCount,
 		); err != nil {
 			return nil, fmt.Errorf("scan memory: %w", err)

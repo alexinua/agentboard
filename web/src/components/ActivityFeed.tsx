@@ -100,6 +100,11 @@ export function ActivityFeed({ creds, projectId }: ActivityFeedProps) {
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     {evt.entity_type}
                   </span>
+                  {evt.client_name && (
+                    <span className="chip" style={{ fontSize: 11 }}>
+                      via {evt.client_name}
+                    </span>
+                  )}
                 </div>
                 <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {new Date(evt.created_at).toLocaleString()}

@@ -2,7 +2,9 @@ package security
 
 import (
 	"context"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -10,11 +12,47 @@ import (
 )
 
 type authContextKey struct{}
+type clientNameContextKey struct{}
+
+var clientNameSanitizeRe = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// SanitizeClientName normalizes an AI client identifier (e.g. cursor, claude-code, codex, chatgpt).
+func SanitizeClientName(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	s = clientNameSanitizeRe.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-._")
+	if len(s) > 40 {
+		s = s[:40]
+	}
+	return s
+}
+
+func WithClientName(ctx context.Context, name string) context.Context {
+	clean := SanitizeClientName(name)
+	if clean == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, clientNameContextKey{}, clean)
+}
+
+func ClientNameFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(clientNameContextKey{}).(string); ok && v != "" {
+		return v
+	}
+	if ac, ok := AuthFromContext(ctx); ok && ac.ClientName != "" {
+		return ac.ClientName
+	}
+	return ""
+}
 
 // AuthContext carries the authenticated caller (admin key, human session cookie, and/or agent token).
 type AuthContext struct {
 	IsAdmin    bool
 	FromCookie bool
+	ClientName string
 	User       *domain.User
 	Agent      *domain.Agent
 	Token      *domain.AgentToken

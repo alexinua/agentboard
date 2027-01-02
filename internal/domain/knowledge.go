@@ -53,10 +53,27 @@ type UntrustedContent struct {
 // Provenance reports authorship and verification metadata alongside untrusted content.
 type Provenance struct {
 	AuthorAgentID      *uuid.UUID `json:"author_agent_id,omitempty"`
+	ClientName         string     `json:"client_name,omitempty"`
 	VerificationStatus string     `json:"verification_status"`
 	Confidence         float64    `json:"confidence"`
 	EvidenceCount      int        `json:"evidence_count"`
 	VerificationsCount int        `json:"verifications_count"`
+}
+
+const (
+	OutcomePending   = "pending"
+	OutcomeConfirmed = "confirmed"
+	OutcomeReversed  = "reversed"
+	OutcomeMixed     = "mixed"
+)
+
+func IsValidOutcomeStatus(s string) bool {
+	switch s {
+	case OutcomePending, OutcomeConfirmed, OutcomeReversed, OutcomeMixed:
+		return true
+	default:
+		return false
+	}
 }
 
 type MemoryView struct {
@@ -67,6 +84,10 @@ type MemoryView struct {
 	Tags             []string         `json:"tags"`
 	SupersedesID     *uuid.UUID       `json:"supersedes_id,omitempty"`
 	Revision         int              `json:"revision"`
+	ValidFrom        *time.Time       `json:"valid_from,omitempty"`
+	ValidUntil       *time.Time       `json:"valid_until,omitempty"`
+	OutcomeStatus    string           `json:"outcome_status,omitempty"`
+	DeletedAt        *time.Time       `json:"deleted_at,omitempty"`
 	Metadata         json.RawMessage  `json:"metadata"`
 	Score            *float64         `json:"score,omitempty"`
 	UntrustedContent UntrustedContent `json:"untrusted_content"`
@@ -166,27 +187,35 @@ func ValidateEvidenceInputs(items []EvidenceInput) error {
 }
 
 type PublishMemoryRequest struct {
-	Title        string          `json:"title"`
-	ContentMD    string          `json:"content_md"`
-	MemoryType   string          `json:"memory_type"`
-	Visibility   string          `json:"visibility,omitempty"`
-	Confidence   *float64        `json:"confidence,omitempty"`
-	Tags         []string        `json:"tags,omitempty"`
-	SupersedesID *uuid.UUID      `json:"supersedes_id,omitempty"`
-	Metadata     json.RawMessage `json:"metadata,omitempty"`
-	Embedding    []float32       `json:"embedding,omitempty"`
-	Evidence     []EvidenceInput `json:"evidence,omitempty"`
+	Title         string          `json:"title"`
+	ContentMD     string          `json:"content_md"`
+	MemoryType    string          `json:"memory_type"`
+	Visibility    string          `json:"visibility,omitempty"`
+	Confidence    *float64        `json:"confidence,omitempty"`
+	Tags          []string        `json:"tags,omitempty"`
+	SupersedesID  *uuid.UUID      `json:"supersedes_id,omitempty"`
+	ValidFrom     *time.Time      `json:"valid_from,omitempty"`
+	ValidUntil    *time.Time      `json:"valid_until,omitempty"`
+	OutcomeStatus string          `json:"outcome_status,omitempty"`
+	ClientName    string          `json:"client_name,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	Embedding     []float32       `json:"embedding,omitempty"`
+	Evidence      []EvidenceInput `json:"evidence,omitempty"`
 }
 
 type ReviseMemoryRequest struct {
-	Title      *string         `json:"title,omitempty"`
-	ContentMD  *string         `json:"content_md,omitempty"`
-	MemoryType *string         `json:"memory_type,omitempty"`
-	Confidence *float64        `json:"confidence,omitempty"`
-	Tags       []string        `json:"tags,omitempty"`
-	Metadata   json.RawMessage `json:"metadata,omitempty"`
-	Embedding  []float32       `json:"embedding,omitempty"`
-	Evidence   []EvidenceInput `json:"evidence,omitempty"`
+	Title         *string         `json:"title,omitempty"`
+	ContentMD     *string         `json:"content_md,omitempty"`
+	MemoryType    *string         `json:"memory_type,omitempty"`
+	Confidence    *float64        `json:"confidence,omitempty"`
+	Tags          []string        `json:"tags,omitempty"`
+	ValidFrom     *time.Time      `json:"valid_from,omitempty"`
+	ValidUntil    *time.Time      `json:"valid_until,omitempty"`
+	OutcomeStatus *string         `json:"outcome_status,omitempty"`
+	ClientName    string          `json:"client_name,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	Embedding     []float32       `json:"embedding,omitempty"`
+	Evidence      []EvidenceInput `json:"evidence,omitempty"`
 }
 
 type SearchMemoriesRequest struct {
@@ -198,7 +227,32 @@ type SearchMemoriesRequest struct {
 	VerificationStatuses []string    `json:"verification_statuses,omitempty"`
 	Tags                 []string    `json:"tags,omitempty"`
 	IncludeSuperseded    bool        `json:"include_superseded,omitempty"`
+	IncludeHistorical    bool        `json:"include_historical,omitempty"`
+	IncludeDeleted       bool        `json:"include_deleted,omitempty"`
+	OnlyDeleted          bool        `json:"only_deleted,omitempty"`
+	AsOf                 *time.Time  `json:"as_of,omitempty"`
 	Limit                int         `json:"limit,omitempty"`
+}
+
+type PromptCapsuleSlot struct {
+	Slot     string      `json:"slot"`
+	Count    int         `json:"count"`
+	Included bool        `json:"included"`
+	Omitted  bool        `json:"omitted,omitempty"`
+	MemoryID *uuid.UUID  `json:"memory_id,omitempty"`
+	Title    string      `json:"title,omitempty"`
+}
+
+type PromptCapsule struct {
+	ProjectID    uuid.UUID           `json:"project_id"`
+	ProjectName  string              `json:"project_name"`
+	ProjectSlug  string              `json:"project_slug"`
+	ETag         string              `json:"etag"`
+	BudgetChars  int                 `json:"budget_chars"`
+	UsedChars    int                 `json:"used_chars"`
+	Truncated    bool                `json:"truncated"`
+	Text         string              `json:"text"`
+	Slots        []PromptCapsuleSlot `json:"slots"`
 }
 
 type VerifyRequest struct {

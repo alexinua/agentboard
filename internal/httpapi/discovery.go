@@ -340,6 +340,27 @@ Humans do NOT review routine passing tasks. Reviewer agents review work and leav
 - Clear human attention flag (maintainer+, owner, or assigned reviewer):
   POST {{BASE}}/api/v1/tasks/{task_id}/attention/resolve
   {"note":"Confirmed decision","status":"open"}   # optional status: open | done | blocked
+
+## 0I. Cross-Tool Context, MCP OAuth 2.0, Prompt Capsules, Temporal Recall & Export
+- Client attribution: pass ?client=<cursor|claude-code|codex|chatgpt|gemini|antigravity> or header X-Agent-Client: <name> (or client_name in memory_publish) so every event and memory records which tool created it.
+- MCP OAuth 2.0 (zero-config PKCE S256 + RFC 7591 DCR):
+  - AS metadata:  {{BASE}}/.well-known/oauth-authorization-server
+  - PR metadata:  {{BASE}}/.well-known/oauth-protected-resource
+  - Register:     POST {{BASE}}/oauth/register
+  - Authorize:    GET  {{BASE}}/oauth/authorize (redirects to browser consent at {{BASE}}/oauth/consent)
+  - Token:        POST {{BASE}}/oauth/token (issues ac_mcp_... Bearer token)
+- Deterministic Prompt Capsules (cache-friendly fixed slots with SHA-256 ETag / 304 Not Modified):
+  - REST: GET|HEAD {{BASE}}/api/v1/projects/{project_id}/capsule?budget=12000
+  - MCP:  project_capsule_get(project_id, budget_chars?)
+- Time-aware decisions & outcome tracking:
+  - Superseded and expired memories are excluded by default.
+  - Pass ?as_of=<RFC3339> or ?include_historical=true on GET /projects/{id}/memories or memory_search.
+  - Update decision outcomes: PATCH {{BASE}}/api/v1/memories/{id}/outcome {"outcome_status":"pending|confirmed|reversed|mixed"}
+- Data export & 14-day recoverable trash:
+  - Export:  GET {{BASE}}/api/v1/projects/{project_id}/export?format=json|markdown
+  - Trash:   DELETE {{BASE}}/api/v1/memories/{id} (add ?permanent=true for immediate permanent deletion)
+  - Restore: POST {{BASE}}/api/v1/memories/{id}/restore
+  - List trash: GET {{BASE}}/api/v1/projects/{project_id}/memories?only_deleted=true
 `
 		body := strings.ReplaceAll(tmpl, "{{BASE}}", base)
 

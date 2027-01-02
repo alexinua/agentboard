@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -47,7 +48,18 @@ func (h *KnowledgeHandler) ListMemories(w http.ResponseWriter, r *http.Request) 
 	req := domain.SearchMemoriesRequest{
 		Query:             r.URL.Query().Get("q"),
 		IncludeSuperseded: r.URL.Query().Get("include_superseded") == "true",
+		IncludeHistorical: r.URL.Query().Get("include_historical") == "true",
+		IncludeDeleted:    r.URL.Query().Get("include_deleted") == "true",
+		OnlyDeleted:       r.URL.Query().Get("only_deleted") == "true",
 		Limit:             limit,
+	}
+	if rawAsOf := strings.TrimSpace(r.URL.Query().Get("as_of")); rawAsOf != "" {
+		t, err := time.Parse(time.RFC3339, rawAsOf)
+		if err != nil {
+			writeError(w, r, domain.ErrValidation("INVALID_AS_OF", "as_of must be an RFC3339 timestamp"))
+			return
+		}
+		req.AsOf = &t
 	}
 	if t := r.URL.Query().Get("memory_type"); t != "" {
 		req.MemoryTypes = strings.Split(t, ",")
@@ -111,6 +123,115 @@ func (h *KnowledgeHandler) ReviseMemory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, mem)
+}
+
+func (h *KnowledgeHandler) DeleteMemory(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	permanent := r.URL.Query().Get("permanent") == "true"
+	deletedAt, err := h.knowledge.DeleteMemory(r.Context(), authOf(r), id, permanent)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if permanent {
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "permanent": true})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "permanent": false, "deleted_at": deletedAt})
+}
+
+func (h *KnowledgeHandler) RestoreMemory(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	mem, err := h.knowledge.RestoreMemory(r.Context(), authOf(r), id)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, mem)
+}
+
+func (h *KnowledgeHandler) SetMemoryOutcome(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	var req struct {
+		OutcomeStatus string `json:"outcome_status"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	mem, err := h.knowledge.SetMemoryOutcome(r.Context(), authOf(r), id, req.OutcomeStatus)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, mem)
+}
+
+func (h *KnowledgeHandler) GetPromptCapsule(w http.ResponseWriter, r *http.Request) {
+	pid, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	budget, _ := strconv.Atoi(r.URL.Query().Get("budget"))
+	capsule, err := h.knowledge.GetPromptCapsule(r.Context(), authOf(r), pid, budget)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	w.Header().Set("ETag", capsule.ETag)
+	w.Header().Set("Cache-Control", "private, must-revalidate")
+	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" {
+		for _, part := range strings.Split(inm, ",") {
+			if strings.TrimSpace(part) == capsule.ETag || strings.TrimSpace(part) == "*" {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+	}
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	writeJSON(w, http.StatusOK, capsule)
+}
+
+func (h *KnowledgeHandler) ExportProject(w http.ResponseWriter, r *http.Request) {
+	pid, err := parseUUID(chi.URLParam(r, "id"), "id")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "json"
+	}
+	exp, md, err := h.knowledge.ExportProject(r.Context(), authOf(r), pid, format)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if format == "markdown" || format == "md" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exp.Project.Slug+"-export.md"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, md)
+		return
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exp.Project.Slug+"-export.json"))
+	writeJSON(w, http.StatusOK, exp)
 }
 
 func (h *KnowledgeHandler) VerifyMemory(w http.ResponseWriter, r *http.Request) {

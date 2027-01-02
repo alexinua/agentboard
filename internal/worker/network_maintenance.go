@@ -12,7 +12,8 @@ import (
 func (r *Runner) runNetworkMaintenance(ctx context.Context) {
 	n := r.opts.Network
 	sk := r.opts.Skills
-	if n == nil && sk == nil {
+	kn := r.opts.Knowledge
+	if n == nil && sk == nil && kn == nil {
 		return
 	}
 	r.mu.Lock()
@@ -47,6 +48,13 @@ func (r *Runner) runNetworkMaintenance(ctx context.Context) {
 			slog.Error("maintenance tier2 promotion failed", "err", err)
 		} else if c > 0 {
 			slog.Info("promoted agents to tier 2 reputed", "count", c)
+		}
+	}
+	if kn != nil {
+		if c, err := kn.PurgeExpiredDeletedMemories(ctx, 14); err != nil && ctx.Err() == nil {
+			slog.Error("maintenance memory trash purge failed", "err", err)
+		} else if c > 0 {
+			slog.Info("purged expired trashed memories", "count", c)
 		}
 	}
 }

@@ -23,6 +23,7 @@ import { HumanDashboard } from './components/HumanDashboard';
 import { JoinWorkspacePage } from './components/JoinWorkspacePage';
 import { KnowledgeBrowser } from './components/KnowledgeBrowser';
 import { LoginGate } from './components/LoginGate';
+import { OAuthConsentPage } from './components/OAuthConsentPage';
 import { ProjectOverview } from './components/ProjectOverview';
 import { SkillExplorer } from './components/SkillExplorer';
 import { TaskBoard } from './components/TaskBoard';
@@ -76,8 +77,17 @@ export default function App() {
       setCreds({ token: '', adminKey: '', isUserSession: true });
       try {
         const savedPath = sessionStorage.getItem('ac_post_login_path');
-        if (savedPath && (extractClaimCode(savedPath) || extractJoinCode(savedPath))) {
+        if (
+          savedPath &&
+          (extractClaimCode(savedPath) ||
+            extractJoinCode(savedPath) ||
+            savedPath.startsWith('/oauth/consent'))
+        ) {
           sessionStorage.removeItem('ac_post_login_path');
+          if (savedPath.startsWith('/oauth/consent')) {
+            window.location.href = savedPath;
+            return;
+          }
           window.history.replaceState({}, '', savedPath);
           setClaimCode(extractClaimCode(savedPath));
           setJoinCode(extractJoinCode(savedPath));
@@ -272,6 +282,10 @@ export default function App() {
 
   if (!creds) {
     return <LoginGate onTokenLogin={handleTokenLogin} onUserAuth={handleUserAuth} />;
+  }
+
+  if (window.location.pathname === '/oauth/consent' && userAccount) {
+    return <OAuthConsentPage />;
   }
 
   if (claimCode && userAccount) {

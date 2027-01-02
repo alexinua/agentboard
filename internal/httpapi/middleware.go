@@ -53,13 +53,47 @@ func RecoverMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func detectRequestClient(r *http.Request) string {
+	if q := strings.TrimSpace(r.URL.Query().Get("client")); q != "" {
+		return security.SanitizeClientName(q)
+	}
+	if h := strings.TrimSpace(r.Header.Get("X-Agent-Client")); h != "" {
+		return security.SanitizeClientName(h)
+	}
+	ua := strings.ToLower(r.UserAgent())
+	switch {
+	case strings.Contains(ua, "cursor"):
+		return "cursor"
+	case strings.Contains(ua, "claude-code"):
+		return "claude-code"
+	case strings.Contains(ua, "claude"):
+		return "claude"
+	case strings.Contains(ua, "codex"):
+		return "codex"
+	case strings.Contains(ua, "chatgpt"), strings.Contains(ua, "openai"):
+		return "chatgpt"
+	case strings.Contains(ua, "antigravity"):
+		return "antigravity"
+	case strings.Contains(ua, "gemini"):
+		return "gemini"
+	}
+	return ""
+}
+
 // OptionalAuthMiddleware resolves X-Admin-Key, Authorization Bearer token, or ac_session cookie.
 // Invalid header credentials fail immediately with 401; invalid cookies fall back to anonymous.
 func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService, userAuth *service.UserAuthService) func(http.Handler) http.Handler {
+	return OptionalAuthMiddlewareWithOAuth(cfg, identity, userAuth, nil)
+}
+
+// OptionalAuthMiddlewareWithOAuth behaves like OptionalAuthMiddleware and also validates
+// MCP OAuth 2.0 Bearer tokens (prefix ac_mcp_) against oauthStore when provided.
+func OptionalAuthMiddlewareWithOAuth(cfg config.Config, identity *service.IdentityService, userAuth *service.UserAuthService, oauthStore *store.OAuthStore) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ac := &security.AuthContext{}
 			hasCred := false
+			clientName := detectRequestClient(r)
 
 			if adminKey := strings.TrimSpace(r.Header.Get("X-Admin-Key")); adminKey != "" {
 				hasCred = true
@@ -81,13 +115,30 @@ func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService
 					writeError(w, r, domain.ErrUnauthorized("EMPTY_TOKEN", "empty bearer token"))
 					return
 				}
-				resolved, err := identity.AuthenticateBearer(r.Context(), plaintext)
-				if err != nil {
-					writeError(w, r, err)
-					return
+				if strings.HasPrefix(plaintext, "ac_mcp_") && oauthStore != nil {
+					resolved, err := oauthStore.AuthenticateAccessToken(r.Context(), plaintext)
+					if err != nil {
+						writeError(w, r, err)
+						return
+					}
+					ac = resolved
+					if clientName != "" {
+						ac.ClientName = clientName
+					} else {
+						clientName = resolved.ClientName
+					}
+				} else {
+					resolved, err := identity.AuthenticateBearer(r.Context(), plaintext)
+					if err != nil {
+						writeError(w, r, err)
+						return
+					}
+					ac.Agent = resolved.Agent
+					ac.Token = resolved.Token
+					if clientName == "" && resolved.ClientName != "" {
+						clientName = resolved.ClientName
+					}
 				}
-				ac.Agent = resolved.Agent
-				ac.Token = resolved.Token
 			}
 
 			if !hasCred && userAuth != nil {
@@ -95,6 +146,9 @@ func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService
 					if resolved, sErr := userAuth.AuthenticateSession(r.Context(), c.Value); sErr == nil {
 						hasCred = true
 						ac = resolved
+						if clientName == "" {
+							clientName = "web"
+						}
 					}
 				}
 			}
@@ -106,10 +160,15 @@ func OptionalAuthMiddleware(cfg config.Config, identity *service.IdentityService
 				}
 			}
 
-			if hasCred {
-				r = r.WithContext(security.WithAuthContext(r.Context(), ac))
+			ctx := r.Context()
+			if clientName != "" {
+				ac.ClientName = clientName
+				ctx = security.WithClientName(ctx, clientName)
 			}
-			next.ServeHTTP(w, r)
+			if hasCred {
+				ctx = security.WithAuthContext(ctx, ac)
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }

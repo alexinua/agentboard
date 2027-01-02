@@ -2,7 +2,9 @@ import type { components } from './schema';
 
 export type Agent = components['schemas']['Agent'];
 export type AgentClaimPreview = components['schemas']['AgentClaimPreview'];
-export type AgentEvent = components['schemas']['AgentEvent'];
+export type AgentEvent = components['schemas']['AgentEvent'] & {
+  client_name?: string;
+};
 export type Artifact = components['schemas']['Artifact'];
 export type AuthMeResponse = components['schemas']['AuthMeResponse'];
 export type AuthProvidersResponse = components['schemas']['AuthProvidersResponse'];
@@ -13,7 +15,15 @@ export type Contribution = components['schemas']['Contribution'];
 export type CoordinateProjectResponse = components['schemas']['CoordinateProjectResponse'];
 export type CreateInviteResponse = components['schemas']['CreateInviteResponse'];
 export type ErrorEnvelope = components['schemas']['ErrorEnvelope'];
-export type MemoryView = components['schemas']['MemoryView'];
+export type MemoryView = Omit<components['schemas']['MemoryView'], 'provenance'> & {
+  provenance: components['schemas']['MemoryView']['provenance'] & {
+    client_name?: string;
+  };
+  valid_from?: string;
+  valid_until?: string;
+  outcome_status?: 'pending' | 'confirmed' | 'reversed' | 'mixed';
+  deleted_at?: string;
+};
 export type MyAgentView = components['schemas']['MyAgentView'];
 export type OwnerBotInviteResponse = components['schemas']['OwnerBotInviteResponse'];
 export type Project = components['schemas']['Project'];
@@ -351,13 +361,83 @@ export const api = {
 
   searchMemories: (
     c: SessionCreds,
-    body: components['schemas']['SearchMemoriesRequest'],
+    body: components['schemas']['SearchMemoriesRequest'] & {
+      include_historical?: boolean;
+      include_deleted?: boolean;
+      only_deleted?: boolean;
+      as_of?: string;
+    },
   ) => req<{ memories: MemoryView[] }>(c, 'POST', '/api/v1/memory/search', body),
   publishMemory: (
     c: SessionCreds,
     projectId: string,
-    body: components['schemas']['PublishMemoryRequest'],
+    body: components['schemas']['PublishMemoryRequest'] & {
+      client_name?: string;
+      outcome_status?: 'pending' | 'confirmed' | 'reversed' | 'mixed';
+    },
   ) => req<MemoryView>(c, 'POST', `/api/v1/projects/${projectId}/memories`, body),
+  deleteMemory: (c: SessionCreds, memoryId: string, permanent = false) =>
+    req<{ deleted: boolean; permanent: boolean; deleted_at?: string }>(
+      c,
+      'DELETE',
+      `/api/v1/memories/${memoryId}${permanent ? '?permanent=true' : ''}`,
+    ),
+  restoreMemory: (c: SessionCreds, memoryId: string) =>
+    req<MemoryView>(c, 'POST', `/api/v1/memories/${memoryId}/restore`),
+  setMemoryOutcome: (
+    c: SessionCreds,
+    memoryId: string,
+    outcome_status: 'pending' | 'confirmed' | 'reversed' | 'mixed',
+  ) => req<MemoryView>(c, 'PATCH', `/api/v1/memories/${memoryId}/outcome`, { outcome_status }),
+  getPromptCapsule: (c: SessionCreds, projectId: string, budget = 12000) =>
+    req<{
+      project_id: string;
+      project_name: string;
+      project_slug: string;
+      etag: string;
+      budget_chars: number;
+      used_chars: number;
+      truncated: boolean;
+      text: string;
+    }>(c, 'GET', `/api/v1/projects/${projectId}/capsule?budget=${budget}`),
+  exportProject: async (c: SessionCreds, projectId: string, format: 'json' | 'markdown', slug = 'project') => {
+    const resp = await fetch(`/api/v1/projects/${projectId}/export?format=${format}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: buildAuthHeaders(c),
+    });
+    if (!resp.ok) throw new ApiError(resp.status, 'EXPORT_FAILED', 'Unable to export project');
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-export.${format === 'markdown' ? 'md' : 'json'}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+  getOAuthConsentInfo: (clientId: string, redirectUri: string) =>
+    req<{
+      client: { client_id: string; client_name: string; redirect_uris: string[] };
+      workspaces: Workspace[];
+      projects: ProjectSummary[];
+    }>(
+      COOKIE_CREDS,
+      'GET',
+      `/api/v1/oauth/consent-info?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+    ),
+  submitOAuthConsent: (body: {
+    client_id: string;
+    redirect_uri: string;
+    code_challenge: string;
+    code_challenge_method: string;
+    state?: string;
+    scope?: string;
+    workspace_id?: string;
+    project_id?: string;
+    decision: 'approve' | 'deny';
+  }) => req<{ redirect_url: string }>(COOKIE_CREDS, 'POST', '/api/v1/oauth/consent', body),
   verifyMemory: (
     c: SessionCreds,
     memoryId: string,

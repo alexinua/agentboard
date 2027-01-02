@@ -35,6 +35,9 @@ type Options struct {
 
 	// Skill Registry / Tier 2 promotion (v1.1 Stage 2). Nil Skills disables it.
 	Skills *store.SkillStore
+
+	// Knowledge trash purge (14-day retention). Nil Knowledge disables it.
+	Knowledge *store.KnowledgeStore
 }
 
 // networkMaintEvery throttles agent-network housekeeping relative to the maintenance tick.

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -82,6 +84,18 @@ func (s *KnowledgeService) PublishMemory(ctx context.Context, ac *security.AuthC
 		return domain.MemoryView{}, err
 	}
 
+	outcomeStatus := strings.TrimSpace(req.OutcomeStatus)
+	if outcomeStatus != "" && !domain.IsValidOutcomeStatus(outcomeStatus) {
+		return domain.MemoryView{}, domain.ErrValidation("INVALID_OUTCOME_STATUS", "outcome_status must be pending, confirmed, reversed, or mixed")
+	}
+	clientName := security.SanitizeClientName(req.ClientName)
+	if clientName == "" {
+		clientName = security.ClientNameFromContext(ctx)
+	}
+	if clientName == "" && ac != nil {
+		clientName = ac.ClientName
+	}
+
 	return s.knowledge.InsertMemory(ctx, store.InsertMemoryParams{
 		ProjectID:     p.ID,
 		WorkspaceID:   p.WorkspaceID,
@@ -98,6 +112,10 @@ func (s *KnowledgeService) PublishMemory(ctx context.Context, ac *security.AuthC
 		Embedding:     vec,
 		Evidence:      req.Evidence,
 		Events:        s.events,
+		ClientName:    clientName,
+		ValidFrom:     req.ValidFrom,
+		ValidUntil:    req.ValidUntil,
+		OutcomeStatus: outcomeStatus,
 	})
 }
 
@@ -237,6 +255,27 @@ func (s *KnowledgeService) ReviseMemory(ctx context.Context, ac *security.AuthCo
 		return domain.MemoryView{}, err
 	}
 
+	outcomeStatus := old.OutcomeStatus
+	if req.OutcomeStatus != nil {
+		osVal := strings.TrimSpace(*req.OutcomeStatus)
+		if !domain.IsValidOutcomeStatus(osVal) {
+			return domain.MemoryView{}, domain.ErrValidation("INVALID_OUTCOME_STATUS", "outcome_status must be pending, confirmed, reversed, or mixed")
+		}
+		outcomeStatus = osVal
+	}
+	validFrom := req.ValidFrom
+	validUntil := req.ValidUntil
+	if validUntil == nil {
+		validUntil = old.ValidUntil
+	}
+	clientName := security.SanitizeClientName(req.ClientName)
+	if clientName == "" {
+		clientName = security.ClientNameFromContext(ctx)
+	}
+	if clientName == "" && ac != nil {
+		clientName = ac.ClientName
+	}
+
 	return s.knowledge.InsertMemory(ctx, store.InsertMemoryParams{
 		ProjectID:     p.ID,
 		WorkspaceID:   p.WorkspaceID,
@@ -253,7 +292,165 @@ func (s *KnowledgeService) ReviseMemory(ctx context.Context, ac *security.AuthCo
 		Embedding:     vec,
 		Evidence:      req.Evidence,
 		Events:        s.events,
+		ClientName:    clientName,
+		ValidFrom:     validFrom,
+		ValidUntil:    validUntil,
+		OutcomeStatus: outcomeStatus,
 	})
+}
+
+func (s *KnowledgeService) GetPromptCapsule(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, budgetChars int) (domain.PromptCapsule, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.PromptCapsule{}, err
+	}
+	p, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleObserver)
+	if err != nil {
+		return domain.PromptCapsule{}, err
+	}
+	return s.knowledge.BuildPromptCapsule(ctx, p, budgetChars)
+}
+
+func (s *KnowledgeService) DeleteMemory(ctx context.Context, ac *security.AuthContext, memoryID uuid.UUID, permanent bool) (*time.Time, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return nil, err
+	}
+	mem, err := s.knowledge.GetMemory(ctx, memoryID)
+	if err != nil {
+		return nil, err
+	}
+	minRole := domain.RoleWorker
+	if permanent {
+		minRole = domain.RoleReviewer
+	}
+	if _, err := s.requireProjectRole(ctx, ac, mem.ProjectID, minRole); err != nil {
+		return nil, err
+	}
+	if permanent {
+		if err := s.knowledge.HardDeleteMemory(ctx, mem.ProjectID, memoryID); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	deletedAt, err := s.knowledge.SoftDeleteMemory(ctx, mem.ProjectID, memoryID)
+	if err != nil {
+		return nil, err
+	}
+	return &deletedAt, nil
+}
+
+func (s *KnowledgeService) RestoreMemory(ctx context.Context, ac *security.AuthContext, memoryID uuid.UUID) (domain.MemoryView, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.MemoryView{}, err
+	}
+	mem, err := s.knowledge.GetMemory(ctx, memoryID)
+	if err != nil {
+		return domain.MemoryView{}, err
+	}
+	if _, err := s.requireProjectRole(ctx, ac, mem.ProjectID, domain.RoleWorker); err != nil {
+		return domain.MemoryView{}, err
+	}
+	if err := s.knowledge.RestoreMemory(ctx, mem.ProjectID, memoryID); err != nil {
+		return domain.MemoryView{}, err
+	}
+	return s.knowledge.GetMemory(ctx, memoryID)
+}
+
+func (s *KnowledgeService) SetMemoryOutcome(ctx context.Context, ac *security.AuthContext, memoryID uuid.UUID, outcomeStatus string) (domain.MemoryView, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return domain.MemoryView{}, err
+	}
+	osVal := strings.TrimSpace(outcomeStatus)
+	if !domain.IsValidOutcomeStatus(osVal) {
+		return domain.MemoryView{}, domain.ErrValidation("INVALID_OUTCOME_STATUS", "outcome_status must be pending, confirmed, reversed, or mixed")
+	}
+	mem, err := s.knowledge.GetMemory(ctx, memoryID)
+	if err != nil {
+		return domain.MemoryView{}, err
+	}
+	if _, err := s.requireProjectRole(ctx, ac, mem.ProjectID, domain.RoleWorker); err != nil {
+		return domain.MemoryView{}, err
+	}
+	if err := s.knowledge.SetMemoryOutcome(ctx, mem.ProjectID, memoryID, osVal); err != nil {
+		return domain.MemoryView{}, err
+	}
+	return s.knowledge.GetMemory(ctx, memoryID)
+}
+
+func (s *KnowledgeService) PurgeExpiredDeletedMemories(ctx context.Context, retentionDays int) (int64, error) {
+	return s.knowledge.PurgeExpiredDeletedMemories(ctx, retentionDays)
+}
+
+type ProjectExport struct {
+	ExportedAt    time.Time             `json:"exported_at"`
+	Project       domain.Project        `json:"project"`
+	Memories      []domain.MemoryView   `json:"memories"`
+	Contributions []domain.Contribution `json:"contributions"`
+	Artifacts     []domain.Artifact     `json:"artifacts"`
+}
+
+func (s *KnowledgeService) ExportProject(ctx context.Context, ac *security.AuthContext, projectID uuid.UUID, format string) (ProjectExport, string, error) {
+	if err := ac.RequireNotTaskGrant(); err != nil {
+		return ProjectExport{}, "", err
+	}
+	p, err := s.requireProjectRole(ctx, ac, projectID, domain.RoleObserver)
+	if err != nil {
+		return ProjectExport{}, "", err
+	}
+	memories, err := s.knowledge.SearchMemories(ctx, []uuid.UUID{projectID}, domain.SearchMemoriesRequest{
+		IncludeSuperseded: true,
+		IncludeHistorical: true,
+		Limit:             1000,
+	})
+	if err != nil {
+		return ProjectExport{}, "", err
+	}
+	contribs, err := s.knowledge.ListContributions(ctx, projectID, 500)
+	if err != nil {
+		return ProjectExport{}, "", err
+	}
+	arts, err := s.knowledge.ListArtifacts(ctx, projectID, 500)
+	if err != nil {
+		return ProjectExport{}, "", err
+	}
+	exp := ProjectExport{
+		ExportedAt:    time.Now().UTC(),
+		Project:       p,
+		Memories:      memories,
+		Contributions: contribs,
+		Artifacts:     arts,
+	}
+	if strings.EqualFold(format, "markdown") || strings.EqualFold(format, "md") {
+		var b strings.Builder
+		fmt.Fprintf(&b, "# Project Export: %s (%s)\n\n", p.Name, p.Slug)
+		fmt.Fprintf(&b, "Exported: %s\n", exp.ExportedAt.Format(time.RFC3339))
+		if strings.TrimSpace(p.Goal) != "" {
+			fmt.Fprintf(&b, "Goal: %s\n", strings.TrimSpace(p.Goal))
+		}
+		fmt.Fprintf(&b, "\n## Memories (%d)\n\n", len(memories))
+		for _, m := range memories {
+			fmt.Fprintf(&b, "### %s\n", m.UntrustedContent.Title)
+			fmt.Fprintf(&b, "- Type: `%s` | Status: `%s` | Outcome: `%s`", m.MemoryType, m.Provenance.VerificationStatus, m.OutcomeStatus)
+			if m.Provenance.ClientName != "" {
+				fmt.Fprintf(&b, " | Client: `%s`", m.Provenance.ClientName)
+			}
+			if m.ValidUntil != nil {
+				fmt.Fprintf(&b, " | Valid until: `%s`", m.ValidUntil.Format(time.RFC3339))
+			}
+			b.WriteString("\n\n")
+			b.WriteString(m.UntrustedContent.ContentMD)
+			b.WriteString("\n\n---\n\n")
+		}
+		fmt.Fprintf(&b, "## Contributions (%d)\n\n", len(contribs))
+		for _, c := range contribs {
+			fmt.Fprintf(&b, "- **%s** (`%s`, `%s`)\n", c.UntrustedContent.Title, c.ContributionType, c.Status)
+		}
+		fmt.Fprintf(&b, "\n## Artifacts (%d)\n\n", len(arts))
+		for _, a := range arts {
+			fmt.Fprintf(&b, "- `%s` (%s, %d bytes, sha256:`%s`)\n", a.Name, a.ArtifactType, a.SizeBytes, a.ContentHash)
+		}
+		return exp, b.String(), nil
+	}
+	return exp, "", nil
 }
 
 func (s *KnowledgeService) VerifyMemory(ctx context.Context, ac *security.AuthContext, memoryID uuid.UUID, req domain.VerifyRequest) (domain.Verification, string, error) {

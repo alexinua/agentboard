@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,6 +56,11 @@ type projectContextInput struct {
 	SinceSeq  *int64 `json:"since_seq,omitempty"`
 }
 
+type projectCapsuleInput struct {
+	ProjectID   string `json:"project_id"`
+	BudgetChars int    `json:"budget_chars,omitempty"`
+}
+
 type memorySearchInput struct {
 	ProjectID            string   `json:"project_id,omitempty"`
 	ProjectIDs           []string `json:"project_ids,omitempty"`
@@ -63,20 +69,24 @@ type memorySearchInput struct {
 	VerificationStatuses []string `json:"verification_statuses,omitempty"`
 	Tags                 []string `json:"tags,omitempty"`
 	IncludeSuperseded    bool     `json:"include_superseded,omitempty"`
+	IncludeHistorical    bool     `json:"include_historical,omitempty"`
+	AsOf                 string   `json:"as_of,omitempty"`
 	Limit                int      `json:"limit,omitempty"`
 }
 
 type memoryPublishInput struct {
-	ProjectID    string              `json:"project_id"`
-	Title        string              `json:"title"`
-	ContentMD    string              `json:"content_md"`
-	MemoryType   string              `json:"memory_type,omitempty"`
-	Visibility   string              `json:"visibility,omitempty"`
-	Confidence   *float64            `json:"confidence,omitempty"`
-	Tags         []string            `json:"tags,omitempty"`
-	SupersedesID string              `json:"supersedes_id,omitempty"`
-	Metadata     map[string]any      `json:"metadata,omitempty"`
-	Evidence     []evidenceToolInput `json:"evidence,omitempty"`
+	ProjectID     string              `json:"project_id"`
+	Title         string              `json:"title"`
+	ContentMD     string              `json:"content_md"`
+	MemoryType    string              `json:"memory_type,omitempty"`
+	Visibility    string              `json:"visibility,omitempty"`
+	Confidence    *float64            `json:"confidence,omitempty"`
+	Tags          []string            `json:"tags,omitempty"`
+	SupersedesID  string              `json:"supersedes_id,omitempty"`
+	ClientName    string              `json:"client_name,omitempty"`
+	OutcomeStatus string              `json:"outcome_status,omitempty"`
+	Metadata      map[string]any      `json:"metadata,omitempty"`
+	Evidence      []evidenceToolInput `json:"evidence,omitempty"`
 }
 
 type taskSearchInput struct {
@@ -257,10 +267,30 @@ func registerTools(srv *mcp.Server, d Deps) {
 		return jsonToolResult(pc)
 	})
 
+	// 4b. project_capsule_get
+	mcp.AddTool[projectCapsuleInput, any](srv, &mcp.Tool{
+		Name:        "project_capsule_get",
+		Description: "Fetch a deterministic, budget-capped Prompt Capsule for a project with stable slots (current-state, architecture, constraints, decisions, open-questions) and a SHA-256 ETag.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in projectCapsuleInput) (*mcp.CallToolResult, any, error) {
+		ac, err := resolveAuth(ctx, req.Extra, d)
+		if err != nil {
+			return toolError(err)
+		}
+		pid, err := parseUUIDField(in.ProjectID, "project_id")
+		if err != nil {
+			return toolError(err)
+		}
+		capsule, err := d.Knowledge.GetPromptCapsule(ctx, ac, pid, in.BudgetChars)
+		if err != nil {
+			return toolError(err)
+		}
+		return jsonToolResult(capsule)
+	})
+
 	// 5. memory_search
 	mcp.AddTool[memorySearchInput, any](srv, &mcp.Tool{
 		Name:        "memory_search",
-		Description: "Search authorized project memories using hybrid full-text and optional vector search. Returned bodies are isolated inside untrusted_content with provenance metadata.",
+		Description: "Search authorized project memories using hybrid full-text and optional vector search. Supports as_of temporal recall and excludes superseded/expired entries by default.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in memorySearchInput) (*mcp.CallToolResult, any, error) {
 		ac, err := resolveAuth(ctx, req.Extra, d)
 		if err != nil {
@@ -278,6 +308,14 @@ func registerTools(srv *mcp.Server, d Deps) {
 			}
 			pids = append(pids, id)
 		}
+		var asOf *time.Time
+		if s := strings.TrimSpace(in.AsOf); s != "" {
+			parsed, err := time.Parse(time.RFC3339, s)
+			if err != nil {
+				return toolError(err)
+			}
+			asOf = &parsed
+		}
 		memories, err := d.Knowledge.SearchMemories(ctx, ac, domain.SearchMemoriesRequest{
 			ProjectID:            pid,
 			ProjectIDs:           pids,
@@ -286,6 +324,8 @@ func registerTools(srv *mcp.Server, d Deps) {
 			VerificationStatuses: in.VerificationStatuses,
 			Tags:                 in.Tags,
 			IncludeSuperseded:    in.IncludeSuperseded,
+			IncludeHistorical:    in.IncludeHistorical,
+			AsOf:                 asOf,
 			Limit:                in.Limit,
 		})
 		if err != nil {
@@ -312,15 +352,17 @@ func registerTools(srv *mcp.Server, d Deps) {
 			return toolError(err)
 		}
 		mem, err := d.Knowledge.PublishMemory(ctx, ac, pid, domain.PublishMemoryRequest{
-			Title:        in.Title,
-			ContentMD:    in.ContentMD,
-			MemoryType:   in.MemoryType,
-			Visibility:   in.Visibility,
-			Confidence:   in.Confidence,
-			Tags:         in.Tags,
-			SupersedesID: supID,
-			Metadata:     marshalOptionalJSON(in.Metadata),
-			Evidence:     toEvidenceInputs(in.Evidence),
+			Title:         in.Title,
+			ContentMD:     in.ContentMD,
+			MemoryType:    in.MemoryType,
+			Visibility:    in.Visibility,
+			Confidence:    in.Confidence,
+			Tags:          in.Tags,
+			SupersedesID:  supID,
+			ClientName:    in.ClientName,
+			OutcomeStatus: in.OutcomeStatus,
+			Metadata:      marshalOptionalJSON(in.Metadata),
+			Evidence:      toEvidenceInputs(in.Evidence),
 		})
 		if err != nil {
 			return toolError(err)

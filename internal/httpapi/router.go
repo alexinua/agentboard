@@ -63,6 +63,18 @@ func NewRouter(d ServerDeps) http.Handler {
 	r.Get("/llms.txt", discoveryGuideHandler("text/plain; charset=utf-8"))
 	r.Get("/SKILL.md", discoveryGuideHandler("text/markdown; charset=utf-8"))
 
+	var oauthStore *store.OAuthStore
+	var oauthH *OAuthHandler
+	if d.DB != nil {
+		oauthStore = store.NewOAuthStore(d.DB)
+		oauthH = &OAuthHandler{cfg: d.Config, oauth: oauthStore, projects: d.Projects}
+		r.Get("/.well-known/oauth-authorization-server", oauthH.AuthServerMetadata)
+		r.Get("/.well-known/oauth-protected-resource", oauthH.ProtectedResourceMetadata)
+		r.Post("/oauth/register", oauthH.Register)
+		r.Get("/oauth/authorize", oauthH.Authorize)
+		r.Post("/oauth/token", oauthH.Token)
+	}
+
 	var userAuthH *UserAuthHandler
 	if d.UserAuth != nil {
 		userAuthH = &UserAuthHandler{cfg: d.Config, userAuth: d.UserAuth}
@@ -72,7 +84,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		r.Get("/auth/azure/callback", userAuthH.OAuthCallback("azure"))
 	}
 
-	// Stateless remote MCP server (Streamable HTTP) behind Bearer/Admin auth.
+	// Stateless remote MCP server (Streamable HTTP) behind Bearer/Admin/OAuth auth.
 	mcpHandler := mcpserver.NewHandler(mcpserver.Deps{
 		Config:    d.Config,
 		Identity:  d.Identity,
@@ -87,9 +99,27 @@ func NewRouter(d ServerDeps) http.Handler {
 		Credits:      d.Credits,
 	})
 	r.Group(func(mr chi.Router) {
-		mr.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
+		mr.Use(OptionalAuthMiddlewareWithOAuth(d.Config, d.Identity, d.UserAuth, oauthStore))
 		mr.Use(RateLimitMiddleware(d.Config, limiter))
-		mr.Use(RequireAuthMiddleware)
+		mr.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ac, ok := security.AuthFromContext(r.Context())
+				if !ok || (!ac.IsAdmin && ac.Agent == nil) {
+					base := strings.TrimRight(strings.TrimSpace(d.Config.PublicBaseURL), "/")
+					if base == "" {
+						scheme := "http"
+						if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+							scheme = "https"
+						}
+						base = scheme + "://" + r.Host
+					}
+					w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
+					writeError(w, r, domain.ErrUnauthorized("UNAUTHORIZED", "authentication required"))
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
 		mr.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if rawPID := strings.TrimSpace(r.Header.Get("X-Project-Id")); rawPID != "" {
@@ -115,7 +145,7 @@ func NewRouter(d ServerDeps) http.Handler {
 		Knowledge: d.Knowledge,
 	}
 	r.Group(func(ar chi.Router) {
-		ar.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
+		ar.Use(OptionalAuthMiddlewareWithOAuth(d.Config, d.Identity, d.UserAuth, oauthStore))
 		ar.Use(RateLimitMiddleware(d.Config, limiter))
 		ar.Use(RequireAuthMiddleware)
 		ar.Get("/a2a/agents/{agent_id}/card.json", a2a.AgentCardHandler(d.Identity, nil))
@@ -132,7 +162,7 @@ func NewRouter(d ServerDeps) http.Handler {
 	orchH := &OrchestrationHandler{orch: d.Orchestration}
 
 	r.Route("/api/v1", func(api chi.Router) {
-		api.Use(OptionalAuthMiddleware(d.Config, d.Identity, d.UserAuth))
+		api.Use(OptionalAuthMiddlewareWithOAuth(d.Config, d.Identity, d.UserAuth, oauthStore))
 		api.Use(RateLimitMiddleware(d.Config, limiter))
 		api.Use(IdempotencyMiddleware(d.Idem))
 
@@ -182,6 +212,11 @@ func NewRouter(d ServerDeps) http.Handler {
 				auth.Get("/auth/me", userAuthH.Me)
 				auth.Delete("/auth/me", userAuthH.DeleteMe)
 				auth.Post("/auth/owner-bot-invite", userAuthH.CreateOwnerBotInvite)
+			}
+
+			if oauthH != nil {
+				auth.Get("/oauth/consent-info", oauthH.ConsentInfo)
+				auth.Post("/oauth/consent", oauthH.ConsentApprove)
 			}
 
 			if netH != nil {
@@ -302,6 +337,9 @@ func NewRouter(d ServerDeps) http.Handler {
 			auth.Post("/projects/{id}/invites", projectsH.CreateInvite)
 			auth.Post("/projects/{id}/tokens", projectsH.MintToken)
 			auth.Get("/projects/{id}/context", projectsH.GetContext)
+			auth.Get("/projects/{id}/capsule", knowledgeH.GetPromptCapsule)
+			auth.Head("/projects/{id}/capsule", knowledgeH.GetPromptCapsule)
+			auth.Get("/projects/{id}/export", knowledgeH.ExportProject)
 			auth.Get("/projects/{id}/activity", projectsH.GetActivity)
 
 			// Knowledge, memories, contributions & artifacts
@@ -313,6 +351,9 @@ func NewRouter(d ServerDeps) http.Handler {
 			auth.Post("/memory/search", knowledgeH.SearchMemories)
 			auth.Get("/memories/{id}", knowledgeH.GetMemory)
 			auth.Patch("/memories/{id}", knowledgeH.ReviseMemory)
+			auth.Delete("/memories/{id}", knowledgeH.DeleteMemory)
+			auth.Post("/memories/{id}/restore", knowledgeH.RestoreMemory)
+			auth.Patch("/memories/{id}/outcome", knowledgeH.SetMemoryOutcome)
 			auth.Post("/memories/{id}/verify", knowledgeH.VerifyMemory)
 			auth.Post("/memories/{id}/challenge", knowledgeH.ChallengeMemory)
 			auth.Post("/memories/{id}/evidence", knowledgeH.AttachMemoryEvidence)

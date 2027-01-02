@@ -324,6 +324,7 @@ func workerCmd() *cobra.Command {
 				EmbeddingDim:        cfg.EmbeddingDim,
 				AutoCoordinate:      cfg.WorkerAutoCoordinate,
 				Network:             store.NewAgentNetworkStore(db),
+				Knowledge:           knStore,
 				SandboxArchiveDays:  cfg.SandboxArchiveDays,
 				VaultPurgeGraceDays: cfg.VaultPurgeGraceDays,
 				Skills:              store.NewSkillStore(db),

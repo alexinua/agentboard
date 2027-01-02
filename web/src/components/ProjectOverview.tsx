@@ -478,6 +478,79 @@ export function ProjectOverview({
         projectId={projectId}
         canEdit={role === 'owner' || role === 'maintainer' || Boolean(creds.adminKey)}
       />
+      <details className="panel" style={{ marginTop: 16 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 14 }}>
+          Connect Your IDE (MCP OAuth, Hooks &amp; Rules)
+        </summary>
+        <div style={{ marginTop: 12, display: 'grid', gap: 10, fontSize: 13 }}>
+          <div className="inline-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span>
+              <strong>MCP OAuth Endpoint (Cursor / Claude Code / Codex):</strong>{' '}
+              <code className="mono">{`${window.location.origin}/mcp?client=cursor`}</code>
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => copyText(`${window.location.origin}/mcp?client=cursor`, 'MCP URL')}
+            >
+              Copy MCP URL
+            </button>
+          </div>
+          <div className="inline-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span>
+              <strong>Deterministic Prompt Capsule:</strong>{' '}
+              <code className="mono">{`${window.location.origin}/api/v1/projects/${projectId}/capsule`}</code>
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                copyText(`${window.location.origin}/api/v1/projects/${projectId}/capsule`, 'Capsule URL')
+              }
+            >
+              Copy Capsule URL
+            </button>
+          </div>
+          <div className="inline-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                copyText(
+                  `# Agent Sharing — Cursor / IDE Rule\nProject ID: ${projectId}\nMCP: ${window.location.origin}/mcp?client=cursor\n1. Call project_capsule_get(project_id="${projectId}") at session start.\n2. Search existing memories before making architecture changes.\n3. Publish decisions/discoveries via memory_publish with client_name="cursor".\n4. Never store secrets or tokens in shared memories.`,
+                  'Cursor rule',
+                )
+              }
+            >
+              Copy Cursor Rule
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                copyText(
+                  `# Agent Sharing — Claude Code Instructions\nProject ID: ${projectId}\nMCP: ${window.location.origin}/mcp?client=claude-code\nCall project_capsule_get at session start, verify against repo, and record decisions with client_name="claude-code".`,
+                  'Claude Code rule',
+                )
+              }
+            >
+              Copy CLAUDE.md
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                copyText(
+                  `# Agent Sharing — Codex CLI Instructions\nProject ID: ${projectId}\nMCP: ${window.location.origin}/mcp?client=codex\nRead capsule first, attribute writes with client_name="codex", and redact secrets before publishing.`,
+                  'Codex rule',
+                )
+              }
+            >
+              Copy CODEX_AGENTS.md
+            </button>
+          </div>
+        </div>
+      </details>
       {(role === 'owner' || role === 'maintainer' || Boolean(creds.adminKey)) && (
         <NotificationsCard creds={creds} projectId={projectId} />
       )}
