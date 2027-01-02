@@ -50,6 +50,11 @@
 		rewrite * /terms.html
 		file_server
 	}
+	handle /guide {
+		root * /srv/web
+		rewrite * /guide.html
+		file_server
+	}
 	handle /contact {
 		root * /srv/web
 		rewrite * /contact.html
